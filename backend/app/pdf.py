@@ -245,8 +245,14 @@ def _render_invoice_pdf(invoice: dict[str, Any]) -> bytes:
             description = [p(phase.get("name"), strong)]
             if phase.get("paid_at"):
                 description.extend([Spacer(1, mm), p(f"Received {_invoice_date(phase['paid_at'])}", small)])
-            state = "Paid" if phase.get("is_paid") or phase.get("isPaid") else "Part paid" if Decimal(str(phase.get("paid_amount") or 0)) else "Due"
-            charges.append([description, p(state, small), p(_money(phase.get("amount"), currency), right)])
+            received = Decimal(str(phase.get("paid_amount") or 0))
+            phase_total = Decimal(str(phase.get("amount") or 0))
+            is_phase_paid = phase.get("is_paid") or phase.get("isPaid")
+            state = "Paid" if is_phase_paid else "Part paid" if received else "Due"
+            # Show the actual received amount for a partial phase; the scheduled
+            # amount remains visible for phases that are still due.
+            display_amount = phase_total if is_phase_paid or not received else received
+            charges.append([description, p(state, small), p(_money(display_amount, currency), right)])
     if not charges:
         charges.append([p(invoice.get("project_title") or "Development services", strong),
                         p("Paid" if is_paid else "Due", small), p(_money(total, currency), right)])

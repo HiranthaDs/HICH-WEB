@@ -137,6 +137,22 @@ def test_invoice_pdf_uses_same_payment_prompt_and_partial_phase_state_as_page(pr
     assert invoice_pdf(invoice) == invoice_pdf(invoice), "Saving and downloading the unchanged invoice must produce the same PDF."
 
 
+def test_invoice_pdf_shows_received_amount_for_a_partial_phase():
+    invoice = {
+        "reference": "INV-PARTIAL", "project_title": "Website + System", "client_name": "Smart Mobile Ja ela",
+        "amount": "125000.00", "paid_amount": "70000.00", "balance_due": "55000.00", "currency": "LKR",
+        "status": "partial", "payments": [
+            {"name": "Advance payment", "amount": "20000.00", "paid_amount": "20000.00", "is_paid": True},
+            {"name": "Payment phase 2", "amount": "105000.00", "paid_amount": "50000.00", "is_paid": False, "paid_at": "2026-12-08"},
+        ],
+        "payment_records": [],
+    }
+    _, text = text_of(invoice_pdf(invoice))
+    normalized = " ".join(text.split())
+    assert "Payment phase 2" in normalized and "Part paid" in normalized
+    assert "LKR 50,000.00" in normalized
+
+
 def test_invoice_pdf_long_note_and_description_preserve_all_content(project_invoice):
     invoice = project_invoice | {
         "project_title": "Website changes " * 30,

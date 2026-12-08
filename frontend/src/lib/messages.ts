@@ -50,9 +50,9 @@ export function invoiceMessage(invoice: Invoice): ClientMessage {
       closing,
     ].filter(Boolean).join('\n\n') }
   }
-  const phases = (invoice.payments || []).map(p => bullet(
+  const receivedPhases = (invoice.payments || []).map(p => bullet(
     p.name,
-    `${money(p.amount, invoice.currency)} — ${p.is_paid ?? p.isPaid ? 'Received' : Number(p.paid_amount) > 0 ? `Part received (${money(p.paid_amount, invoice.currency)})` : 'Pending'}${p.paid_at ? ` (${formatDate(p.paid_at)})` : ''}`,
+    `${p.is_paid ?? p.isPaid ? money(p.amount, invoice.currency) : Number(p.paid_amount) > 0 ? `${money(p.paid_amount, invoice.currency)} of ${money(p.amount, invoice.currency)}` : money(p.amount, invoice.currency)} - ${p.is_paid ?? p.isPaid ? 'Received' : Number(p.paid_amount) > 0 ? 'Part received' : 'Pending'}${p.paid_at ? ` (${formatDate(p.paid_at)})` : ''}`,
   )).join('\n')
   return { subject: `Invoice ${invoice.reference || ''} · ${money(balance > 0 ? balance : total, invoice.currency)} · ${balance > 0 ? 'Payment due' : 'Paid'}`.replace(/\s+/g, ' ').trim(), body: [
     greeting(getClientName(invoice.client, invoice.client_name)),
@@ -60,7 +60,7 @@ export function invoiceMessage(invoice: Invoice): ClientMessage {
       ? `Your invoice for ${invoice.project_title || 'your project'} is ready.`
       : `Thank you—your invoice for ${invoice.project_title || 'your project'} is now paid in full.`,
     `INVOICE SUMMARY\nReference: ${invoice.reference || 'Project invoice'}\nProject: ${invoice.project_title || 'Your project'}${invoice.issue_date ? `\nIssued: ${formatDate(invoice.issue_date)}` : ''}${balance > 0 && invoice.due_date ? `\nDue: ${formatDate(invoice.due_date)}` : ''}\nInvoice total: ${money(total, invoice.currency)}\nPaid: ${money(paid, invoice.currency)}\nBalance due: ${money(balance, invoice.currency)}`,
-    phases ? `PAYMENT BREAKDOWN\n${phases}` : '',
+    receivedPhases ? `PAYMENT BREAKDOWN\n${receivedPhases}` : '',
     balance > 0 ? `PAYMENT DETAILS\n${paymentInstructions}` : '',
     invoice.share_url ? `OPEN SECURE INVOICE\n${invoice.share_url}` : '',
     balance > 0

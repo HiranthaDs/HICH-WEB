@@ -69,8 +69,10 @@ export function PublicInvoice() {
               {Number(invoice.renewal_late_fee) > 0 && <tr><td><strong>Late fee</strong><small>Agreed one-time surcharge (18%)</small></td><td>{isPaid ? 'Paid' : 'Due'}</td><td>{money(Number(invoice.renewal_late_fee))}</td></tr>}
             </> : invoice.payments?.length ? invoice.payments.map((payment, index) => {
               const paymentReceived = payment.is_paid || payment.isPaid
-              const partlyPaid = !paymentReceived && Number(payment.paid_amount) > 0
-              return <tr key={String(payment.id || index)}><td><strong>{payment.name}</strong>{payment.paid_at && <small>Received {formatDate(payment.paid_at)}</small>}</td><td>{paymentReceived ? 'Paid' : partlyPaid ? 'Part paid' : 'Due'}</td><td>{money(Number(payment.amount))}</td></tr>
+              const receivedAmount = Number(payment.paid_amount || 0)
+              const partlyPaid = !paymentReceived && receivedAmount > 0
+              const displayAmount = paymentReceived || !partlyPaid ? Number(payment.amount) : receivedAmount
+              return <tr key={String(payment.id || index)}><td><strong>{payment.name}</strong>{payment.paid_at && <small>Received {formatDate(payment.paid_at)}</small>}</td><td>{paymentReceived ? 'Paid' : partlyPaid ? 'Part paid' : 'Due'}</td><td>{money(displayAmount)}</td></tr>
             }) : <tr><td><strong>{invoice.project_title || 'Development services'}</strong></td><td>{isPaid ? 'Paid' : 'Due'}</td><td>{money(total)}</td></tr>}
           </tbody></table></div>
         </section>
