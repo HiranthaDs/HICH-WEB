@@ -252,6 +252,7 @@ async function download(path: string, fallbackName: string) {
 }
 
 export const api = {
+  financialBackup: (format: 'csv' | 'xlsx' | 'json') => download(`/backups/financial/${format}`, `hich-financial-backup.${format}`),
   communications: {
     emailStatus: () => request<{ available: boolean; sender?: string }>('/communications/email-status'),
     email: (to: string, subject: string, body: string) => request<{ message: string }>('/communications/email', { method: 'POST', body: { to, subject, body } }),

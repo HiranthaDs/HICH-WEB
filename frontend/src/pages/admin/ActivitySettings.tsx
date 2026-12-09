@@ -42,6 +42,15 @@ export function SettingsPage() {
   const navigate = useNavigate()
   const publicUrl = window.location.origin
   const [copied, setCopied] = useState(false)
+  const [backupBusy, setBackupBusy] = useState<'csv' | 'xlsx' | 'json' | null>(null)
+  const [backupError, setBackupError] = useState('')
+  const exportBackup = async (format: 'csv' | 'xlsx' | 'json') => {
+    if (backupBusy) return
+    setBackupBusy(format); setBackupError('')
+    try { await api.financialBackup(format); toast('Financial backup download started.', 'success') }
+    catch (error) { setBackupError(error instanceof Error ? error.message : 'Backup failed. Please retry.') }
+    finally { setBackupBusy(null) }
+  }
 
   const copyUrl = async () => {
     await navigator.clipboard.writeText(publicUrl)
@@ -53,6 +62,17 @@ export function SettingsPage() {
   return <div className="admin-page settings-page">
     <PageHeader eyebrow="Workspace" title="Settings" description="Account, deployment and integration details for this Hich Studio workspace." action={<span className="status-pill">V 2.0.1</span>} />
     <AccountSettings />
+    <section className="panel" aria-label="Financial backups" style={{ padding: 24, marginBottom: 24 }}>
+      <h2>Financial backups</h2>
+      <p>Download clients, invoices, payment stages and recorded receipts, including deleted invoices. Amounts retain their currency and receipt references.</p>
+      <p>Pause payment editing while exporting. These files contain financial records; uploaded files, sign-in accounts and a full database restore are not included. Keep your downloads in a private location.</p>
+      <div className="document-toolbar">
+        <Button disabled={Boolean(backupBusy)} loading={backupBusy === 'json'} onClick={() => void exportBackup('json')}>Download backup (JSON)</Button>
+        <Button variant="secondary" disabled={Boolean(backupBusy)} loading={backupBusy === 'csv'} onClick={() => void exportBackup('csv')}>Download CSV</Button>
+        <Button variant="secondary" disabled={Boolean(backupBusy)} loading={backupBusy === 'xlsx'} onClick={() => void exportBackup('xlsx')}>Download Excel (.xlsx)</Button>
+      </div>
+      {backupError && <p role="alert" className="field__error">{backupError}</p>}
+    </section>
     <div className="settings-grid">
       <section className="panel settings-profile"><header><span><UserRound size={19} /></span><div><h2>Administrator profile</h2><p>Your identity comes from the secure backend session.</p></div></header><div className="settings-profile__person"><Avatar name={user?.name || user?.email} image={user?.avatar_url} size="lg" /><div><strong>{user?.name || 'Hich administrator'}</strong><span>{user?.email}</span><StatusPill status={user?.role || 'admin'} /></div></div><dl><div><dt>User ID</dt><dd>{String(user?.id || '—')}</dd></div><div><dt>Access level</dt><dd>{titleCase(user?.role || 'administrator')}</dd></div><div><dt>Authentication</dt><dd>Secure cookie session</dd></div></dl></section>
       <section className="panel settings-public"><header><span><Globe2 size={19} /></span><div><h2>Public website</h2><p>Your portfolio and secure client routes share this origin.</p></div></header><div className="settings-url"><span>{publicUrl}</span><button className="icon-button" type="button" onClick={copyUrl} aria-label="Copy public website address">{copied ? <Check size={17} /> : <Clipboard size={17} />}</button><a className="icon-button" href="/" target="_blank" aria-label="Open public website"><ExternalLink size={17} /></a></div><div className="settings-route"><span>/</span><p><strong>Portfolio</strong><small>Published work and studio information</small></p></div><div className="settings-route"><span>/sign/…</span><p><strong>Agreement signing</strong><small>Token-protected client experience</small></p></div></section>

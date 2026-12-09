@@ -100,3 +100,8 @@
 @media (prefers-reduced-motion: reduce) {
   .payment-stage__status > svg { transition: none; }
 }
+.payment-balance-summary { padding: 18px; margin: 16px 0; border: 1px solid #f0b8bd; border-radius: 12px; background: #fff1f2; color: #822c38; }
+.payment-balance-summary dl { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 14px 0; }
+.payment-balance-summary dd { margin: 5px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+.payment-balance-summary p, .payment-balance-summary small { line-height: 1.6; }
+.payment-stage__balance, .payment-add-stage__preview { background: #fff1f2; border-radius: 10px; padding: 12px; color: #822c38; }

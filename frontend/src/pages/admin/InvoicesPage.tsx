@@ -1,4 +1,5 @@
 import { PaymentStageCard } from '../../components/PaymentStageCard'
+import { PaymentBalanceSummary } from '../../components/PaymentBalanceSummary'
 import { AmountInput } from '../../components/AmountInput'
 import { Building2, Check, CircleDollarSign, Link2, History, Download, FileText, Mail, MessageCircle, MoreHorizontal, Phone, Plus, ReceiptText, RefreshCw, Trash2, UserPlus, Users, WalletCards } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -178,10 +179,10 @@ export function InvoicesPage() {
 
   const updatePayment = (index: number, patch: Partial<Payment>) => {
     setPaymentPlanTouched(true)
-    setForm((current) => ({ ...current, payments: current.payments.map((payment, paymentIndex) => paymentIndex === index ? { ...payment, ...patch } : payment) }))
+    setForm((current) => ({ ...current, payments: patch.amount !== undefined ? updatePaymentPhaseAmount(current.payments, index, Number(patch.amount), Number(current.amount)) : current.payments.map((payment, paymentIndex) => paymentIndex === index ? { ...payment, ...patch } : payment) }))
   }
   const rebalancePayment = (index: number, requestedAmount: number) => {
-    try { setForm(current => ({ ...current, payments: updatePaymentPhaseAmount(current.payments, index, requestedAmount) })) }
+    try { setForm({ ...form, payments: updatePaymentPhaseAmount(form.payments, index, requestedAmount, Number(form.amount)) }) }
     catch (error) { toast(error instanceof Error ? error.message : 'Payment stage could not be balanced.', 'error') }
   }
   const updateProjectValue = (value: number) => setForm((current) => {
@@ -500,6 +501,7 @@ export function InvoicesPage() {
         <section className="milestone-editor invoice-payment-plan">{form.invoice_kind !== 'renewal' && <details className="payment-extra"><summary>Optional visiting fee</summary><div className="visiting-fee-editor"><AmountInput label="Optional visiting fee (LKR)" min="5000" max="15000" value={visitFee || ''} onValueChange={value => setVisitFee(Number(value))} placeholder="Leave blank when no visit applies" hint="Only add this milestone when a visit and fee have been agreed." optional /><Button variant="secondary" size="sm" type="button" disabled={!visitFee} onClick={addVisitFee}>Add visiting fee</Button></div></details>}<div className="document-toolbar invoice-payment-plan__shortcuts"><Button variant="secondary" size="sm" type="button" onClick={() => addPhase(true)}>Add mid payment</Button><Button variant="secondary" size="sm" type="button" onClick={() => { const index = form.payments.map((payment, index) => ({ payment, index })).reverse().find(({ payment }) => /final|balance/i.test(payment.name) && !paymentPaid(payment))?.index ?? form.payments.map((payment, index) => ({ payment, index })).reverse().find(({ payment }) => !paymentPaid(payment))?.index; if (index === undefined) return toast('No pending final payment.', 'error'); const payment = form.payments[index]; const hasRecordedReceipt = Number(payment.paid_amount || 0) > 0 || form.payment_records?.some(receipt => String(receipt.milestone_id) === String(payment.id)); if (hasRecordedReceipt) return toast('This milestone already has a receipt. Record its remaining balance with Add payment.', 'error'); updatePayment(index, { is_paid: true, isPaid: true, paid_at: new Date().toISOString(), status: 'Paid' }) }}>Record final payment</Button></div>
           <header><div><p className="eyebrow">Payment plan</p><h3>Payment stages</h3><p>Tap a stage to edit its amount or payment status. New stages divide the unpaid balance.</p></div><Button variant="secondary" size="sm" icon={Plus} type="button" onClick={() => addPhase()}>Add payment stage</Button></header>
           <div className="milestone-summary" aria-live="polite"><span>Project total <strong>{formatCurrency(projectTotal, form.currency || 'LKR')}</strong></span><span>Allocated <strong className={allocationDifferenceCents === 0 ? 'positive' : allocationDifferenceCents < 0 ? 'negative' : ''}>{formatCurrency(allocated, form.currency || 'LKR')}</strong></span><span>{allocationDifferenceCents === 0 ? 'Fully allocated' : allocationDifferenceCents < 0 ? 'Over allocated' : 'Still to allocate'} <strong className={allocationDifferenceCents < 0 ? 'negative' : allocationDifferenceCents === 0 ? 'positive' : ''}>{formatCurrency(Math.abs(allocationDifferenceCents) / 100, form.currency || 'LKR')}</strong></span><span>Paid <strong>{formatCurrency(paidInForm, form.currency || 'LKR')}</strong></span><span>Outstanding <strong>{formatCurrency(outstandingInForm, form.currency || 'LKR')}</strong></span></div>
+          <PaymentBalanceSummary total={Number(form.amount || 0)} received={editing === 'new' ? undefined : Number(form.paid_amount || 0)} phases={form.payments} currency={form.currency} />
           <div className="milestone-list">{form.payments.map((payment, index) => {
             const amount = Number(payment.amount || 0)
             const percentage = projectTotal > 0 ? amount / projectTotal * 100 : 0

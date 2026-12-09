@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
+import { PaymentBalanceSummary } from './PaymentBalanceSummary'
 import { useState } from 'react'
 import { Button, Input } from './ui'
 import { AmountInput } from './AmountInput'
@@ -25,10 +26,10 @@ export function PaymentPlanEditor({ invoice, phases, onChange, onRecord, disable
   const currency = invoice.currency || 'LKR'
   const money = (value: number) => formatCurrency(value / 100, currency)
   const update = (index: number, patch: Partial<Phase>) => {
-    onChange(phases.map((phase, i) => i === index ? { ...phase, ...patch } : phase))
+    onChange(patch.amount !== undefined ? updatePaymentPhaseAmount(phases, index, Number(patch.amount), Number(invoice.amount)) : phases.map((phase, i) => i === index ? { ...phase, ...patch } : phase))
   }
   const rebalance = (index: number, requestedAmount: number) => {
-    try { onChange(updatePaymentPhaseAmount(phases, index, requestedAmount)) }
+    try { onChange(updatePaymentPhaseAmount(phases, index, requestedAmount, Number(invoice.amount))) }
     catch (error) { toast(error instanceof Error ? error.message : 'Payment stage could not be balanced.', 'error') }
   }
   const startAdding = () => {
@@ -66,9 +67,11 @@ export function PaymentPlanEditor({ invoice, phases, onChange, onRecord, disable
     <fieldset disabled={disabled} className="payment-fieldset">
       <header><div><p className="eyebrow">Payment plan</p><h3>{phases.length} payment {phases.length === 1 ? 'stage' : 'stages'}</h3><p>Tap a stage to edit it. Adding a stage divides the unpaid balance.</p></div></header>
       <p className={`payment-allocation${allocated !== total ? ' payment-allocation--warning' : ''}`} role="status">{allocated === total ? `Plan total ${money(allocated)} · Matches invoice` : `${money(Math.abs(total - allocated))} ${allocated > total ? 'over allocated' : 'still to allocate'}`}</p>
+      <PaymentBalanceSummary total={Number(invoice.amount)} received={Number(invoice.paid_amount || 0)} phases={preview || phases} currency={currency} />
       <div className="milestone-list">{phases.map((phase, index) => {
         const received = cents(stageReceived(phase))
-        const complete = received >= cents(phase.amount) && received > 0
+        const savedPhase = invoice.payments?.find(saved => saved.id && saved.id === phase.id)
+        const complete = Boolean(savedPhase && cents(stageReceived(savedPhase)) >= cents(savedPhase.amount) && cents(savedPhase.amount) > 0)
         return <PaymentStageCard key={phase.id || `new-${index}`} phase={phase} index={index} currency={currency} initiallyOpen={!phase.id}>
           <div className="form-grid">
             <Input className="form-grid__full" label="Stage name" value={phase.name} maxLength={200} onChange={event => update(index, { name: event.target.value })} />

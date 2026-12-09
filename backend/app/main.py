@@ -13,7 +13,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from .config import get_settings
 from .middleware import BrowserOriginMiddleware, RequestContextMiddleware
-from .routers import agreements, audit, auth, clients, dashboard, health, invoices, portfolio, operations, communications, proposals
+from .routers import agreements, audit, auth, backups, clients, dashboard, health, invoices, portfolio, operations, communications, proposals
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(operations.public_router, prefix=prefix)
     app.include_router(portfolio.router, prefix=prefix)
     app.include_router(audit.router, prefix=prefix)
+    app.include_router(backups.router, prefix=prefix)
     app.include_router(agreements.public_router, prefix=prefix)
     app.include_router(proposals.public_router, prefix=prefix)
     app.include_router(portfolio.public_router, prefix=prefix)

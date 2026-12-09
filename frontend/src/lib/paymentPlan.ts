@@ -10,19 +10,18 @@ export const phaseReceivedCents = (phase: Phase) => {
 }
 
 /** Keep the invoice total allocated while an unpaid stage amount is edited. */
-export function updatePaymentPhaseAmount(phases: Phase[], index: number, requestedAmount: number): Phase[] {
+export function updatePaymentPhaseAmount(phases: Phase[], index: number, requestedAmount: number, total = phases.reduce((sum, phase) => sum + cents(phase.amount), 0) / 100): Phase[] {
   if (!Number.isFinite(requestedAmount) || requestedAmount < 0) throw new Error('Enter a valid payment stage amount.')
   const nextAmount = cents(requestedAmount)
   const current = phases[index]
   if (!current) throw new Error('Payment stage not found.')
   const received = phaseReceivedCents(current)
-  if (nextAmount > 0 && nextAmount < received) throw new Error('A payment stage cannot be lower than its received amount.')
 
-  const previousAmount = cents(current.amount)
-  const delta = nextAmount - previousAmount
   const next = phases.map(phase => ({ ...phase }))
   next[index].amount = nextAmount / 100
-  if (delta === 0 || nextAmount === 0) return next
+  const delta = next.reduce((sum, phase) => sum + cents(phase.amount), 0) - cents(total)
+  // Keep incomplete typing visible; validation prevents saving it.
+  if (delta === 0 || nextAmount < received || nextAmount === 0) return next
 
   const candidates = phases
     .map((phase, candidateIndex) => ({ phase, candidateIndex, available: cents(phase.amount) - phaseReceivedCents(phase) }))
@@ -33,39 +32,29 @@ export function updatePaymentPhaseAmount(phases: Phase[], index: number, request
       return rightFinal - leftFinal || right.candidateIndex - left.candidateIndex
     })
   const source = candidates[0]
-  if (!source) throw new Error('Edit another unpaid stage so the payment plan still matches the invoice total.')
+  if (!source) return next
 
   if (delta > 0) {
-    const remaining = source.available - delta
-    if (remaining < 1) throw new Error('The other unpaid stages do not have enough balance for this amount.')
-    next[source.candidateIndex].amount = (phaseReceivedCents(source.phase) + remaining) / 100
+    const capacity = candidates.reduce((sum, candidate) => sum + Math.max(0, candidate.available - 1), 0)
+    if (capacity < delta) return next
+    let remaining = delta
+    for (const candidate of candidates) {
+      const adjustment = Math.min(remaining, Math.max(0, candidate.available - 1))
+      next[candidate.candidateIndex].amount = (cents(candidate.phase.amount) - adjustment) / 100
+      remaining -= adjustment
+      if (!remaining) break
+    }
   } else {
     next[source.candidateIndex].amount = (cents(source.phase.amount) - delta) / 100
   }
   return next
 }
 
-/** Resolve a temporary allocation gap before saving, using an unpaid stage as the balance. */
+/** Saving never changes an amount the user has reviewed. */
 export function balancePaymentPlan(phases: Phase[], total: number): Phase[] {
-  const difference = cents(total) - phases.reduce((sum, phase) => sum + cents(phase.amount), 0)
-  if (difference === 0) return phases.map(phase => ({ ...phase }))
-  const candidates = phases
-    .map((phase, index) => ({ phase, index, available: cents(phase.amount) - phaseReceivedCents(phase) }))
-    .filter(({ phase, available }) => available > 0 && !(phase.is_paid ?? phase.isPaid))
-    .sort((left, right) => {
-      const leftFinal = /final|balance/i.test(left.phase.name) ? 1 : 0
-      const rightFinal = /final|balance/i.test(right.phase.name) ? 1 : 0
-      const leftPersisted = left.phase.id ? 1 : 0
-      const rightPersisted = right.phase.id ? 1 : 0
-      return rightFinal - leftFinal || rightPersisted - leftPersisted || right.index - left.index
-    })
-  const source = candidates[0]
-  if (!source) throw new Error('Edit an unpaid payment stage so the plan matches the invoice total.')
-  const next = phases.map(phase => ({ ...phase }))
-  const amount = cents(source.phase.amount) + difference
-  if (amount < phaseReceivedCents(source.phase) + 1) throw new Error('The unpaid payment stages cannot cover this allocation change.')
-  next[source.index].amount = amount / 100
-  return next
+  if (phases.some(phase => !Number.isFinite(Number(phase.amount)) || cents(phase.amount) <= 0 || cents(phase.amount) < phaseReceivedCents(phase))) throw new Error('Each stage needs a positive amount covering its recorded payments.')
+  if (cents(total) !== phases.reduce((sum, phase) => sum + cents(phase.amount), 0)) throw new Error('Adjust the unpaid stages to match the invoice total before saving.')
+  return phases.map(phase => ({ ...phase }))
 }
 
 /** Allocate spare funds first, otherwise split only the unreceived part of a phase. */
