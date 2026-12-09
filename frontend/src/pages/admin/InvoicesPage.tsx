@@ -13,7 +13,7 @@ import { useToast } from '../../context/ToastContext'
 import { api, deletionPin } from '../../lib/api'
 import { invoiceMessage, receiptMessage } from '../../lib/messages'
 import { DEFAULT_PAYMENT_INSTRUCTIONS } from '../../lib/paymentInstructions'
-import { addPaymentPhase } from '../../lib/paymentPlan'
+import { addPaymentPhase, balancePaymentPlan, updatePaymentPhaseAmount } from '../../lib/paymentPlan'
 import { formatCurrency, formatDate, getClientName } from '../../lib/format'
 import type { Client, Invoice, InvoiceVersion, PaymentRecord } from '../../lib/types'
 
@@ -180,6 +180,10 @@ export function InvoicesPage() {
     setPaymentPlanTouched(true)
     setForm((current) => ({ ...current, payments: current.payments.map((payment, paymentIndex) => paymentIndex === index ? { ...payment, ...patch } : payment) }))
   }
+  const rebalancePayment = (index: number, requestedAmount: number) => {
+    try { setForm(current => ({ ...current, payments: updatePaymentPhaseAmount(current.payments, index, requestedAmount) })) }
+    catch (error) { toast(error instanceof Error ? error.message : 'Payment stage could not be balanced.', 'error') }
+  }
   const updateProjectValue = (value: number) => setForm((current) => {
     if (paymentPlanTouched || editing !== 'new' || value <= 0) return { ...current, amount: value }
     if (editorIntent === 'new-work') return { ...current, amount: value, payments: [{ name: 'Full payment', amount: value, status: 'Pending', is_paid: false }] }
@@ -266,7 +270,10 @@ export function InvoicesPage() {
     }
     if (!form.project_title?.trim() || Number(form.amount) <= 0) return toast('Enter the project title and total project amount.', 'error')
     if (editorIntent === 'renewal-setup' && (!form.renewal_due_date || Number(form.renewal_amount) <= 0)) return toast('Enter the annual renewal amount and service expiry date to prepare this renewal.', 'error')
-    const payments = form.payments.filter((payment) => Number(payment.amount) > 0)
+    let plannedPayments: Payment[]
+    try { plannedPayments = balancePaymentPlan(form.payments, Number(form.amount)) }
+    catch (error) { return toast(error instanceof Error ? error.message : 'Allocate the payment stages exactly to the project total.', 'error') }
+    const payments = plannedPayments.filter((payment) => Number(payment.amount) > 0)
     if (payments.some((payment) => !payment.name.trim())) return toast('Enter a name for each payment milestone.', 'error')
     const normalizedPayments = payments.length ? payments : [{ name: 'Full project payment', amount: Number(form.amount), status: 'Pending', is_paid: false }]
     const normalizedAllocatedCents = normalizedPayments.reduce((sum, payment) => sum + cents(payment.amount), 0)
@@ -500,7 +507,7 @@ export function InvoicesPage() {
             const hasReceipt = Boolean(form.payment_records?.some(receipt => String(receipt.milestone_id) === String(payment.id)))
             const hasExternalReceipt = Boolean(form.payment_records?.some(receipt => String(receipt.milestone_id) === String(payment.id) && receipt.reference !== 'Invoice phase payment'))
             const received = Number(payment.paid_amount || 0)
-            return <PaymentStageCard key={payment.id || `new-${index}`} phase={payment} index={index} currency={form.currency} initiallyOpen={!payment.id}><div className="milestone-row"><Input label="Phase" value={payment.name} onChange={(event) => updatePayment(index, { name: event.target.value })} /><AmountInput label="Amount" min={received || 0} value={payment.amount || ''} onValueChange={(value) => updatePayment(index, { amount: Number(value) })} hint={received > 0 ? `Cannot be lower than ${formatCurrency(received, form.currency || 'LKR')} already received.` : undefined} /><Input label="Payment date" type="date" disabled={!paymentPaid(payment)} value={payment.paid_at?.slice(0, 10) || ''} onChange={event => updatePayment(index, { paid_at: event.target.value ? new Date(`${event.target.value}T12:00:00+05:30`).toISOString() : undefined })} /><label className="paid-toggle" title={hasExternalReceipt ? 'Manage this payment through recorded receipts.' : undefined}><input type="checkbox" disabled={hasExternalReceipt} checked={paymentPaid(payment)} onChange={(event) => updatePayment(index, { is_paid: event.target.checked, isPaid: event.target.checked, paid_amount: event.target.checked ? payment.paid_amount : 0, paid_at: event.target.checked ? (payment.paid_at || new Date().toISOString()) : undefined, status: event.target.checked && (!payment.status || payment.status === 'Pending') ? `Paid ${new Date().toISOString().slice(0, 10)}` : event.target.checked ? payment.status : 'Pending' })} /><span><Check size={13} /></span>Paid</label><button type="button" className="icon-button icon-button--danger" disabled={hasReceipt || received > 0} title={hasReceipt || received > 0 ? 'Delete or reassign recorded receipts first.' : undefined} onClick={() => removePayment(index)} aria-label={`Remove ${payment.name}`}><Trash2 size={17} /></button><div className="milestone-row__calculation"><span>{percentage.toFixed(1)}% of project total{received > 0 ? ` · ${formatCurrency(received, form.currency || 'LKR')} received` : ''}</span><span>{formatCurrency(Math.max(0, projectTotalCents - allocatedThroughPhaseCents) / 100, form.currency || 'LKR')} remaining after this milestone</span></div></div></PaymentStageCard>
+            return <PaymentStageCard key={payment.id || `new-${index}`} phase={payment} index={index} currency={form.currency} initiallyOpen={!payment.id}><div className="milestone-row"><Input label="Phase" value={payment.name} onChange={(event) => updatePayment(index, { name: event.target.value })} /><AmountInput label="Amount" min={received || 0} value={payment.amount || ''} onValueChange={(value) => updatePayment(index, { amount: Number(value) })} onBlur={event => rebalancePayment(index, Number(event.currentTarget.value.replaceAll(',', '') || 0))} hint={received > 0 ? `Cannot be lower than ${formatCurrency(received, form.currency || 'LKR')} already received.` : undefined} /><Input label="Payment date" type="date" disabled={!paymentPaid(payment)} value={payment.paid_at?.slice(0, 10) || ''} onChange={event => updatePayment(index, { paid_at: event.target.value ? new Date(`${event.target.value}T12:00:00+05:30`).toISOString() : undefined })} /><label className="paid-toggle" title={hasExternalReceipt ? 'Manage this payment through recorded receipts.' : undefined}><input type="checkbox" disabled={hasExternalReceipt} checked={paymentPaid(payment)} onChange={(event) => updatePayment(index, { is_paid: event.target.checked, isPaid: event.target.checked, paid_amount: event.target.checked ? payment.paid_amount : 0, paid_at: event.target.checked ? (payment.paid_at || new Date().toISOString()) : undefined, status: event.target.checked && (!payment.status || payment.status === 'Pending') ? `Paid ${new Date().toISOString().slice(0, 10)}` : event.target.checked ? payment.status : 'Pending' })} /><span><Check size={13} /></span>Paid</label><button type="button" className="icon-button icon-button--danger" disabled={hasReceipt || received > 0} title={hasReceipt || received > 0 ? 'Delete or reassign recorded receipts first.' : undefined} onClick={() => removePayment(index)} aria-label={`Remove ${payment.name}`}><Trash2 size={17} /></button><div className="milestone-row__calculation"><span>{percentage.toFixed(1)}% of project total{received > 0 ? ` · ${formatCurrency(received, form.currency || 'LKR')} received` : ''}</span><span>{formatCurrency(Math.max(0, projectTotalCents - allocatedThroughPhaseCents) / 100, form.currency || 'LKR')} remaining after this milestone</span></div></div></PaymentStageCard>
           })}</div>
         </section>
 

@@ -2,10 +2,11 @@ import { ChevronDown } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { formatCurrency } from '../lib/format'
 import { StatusPill } from './ui'
+import { phaseReceivedCents } from '../lib/paymentPlan'
 import type { Invoice } from '../lib/types'
 
 type Phase = NonNullable<Invoice['payments']>[number]
-export const stageReceived = (phase: Phase) => Number(phase.paid_amount ?? ((phase.is_paid ?? phase.isPaid) ? phase.amount : 0))
+export const stageReceived = (phase: Phase) => phaseReceivedCents(phase) / 100
 export const stageBalance = (phase: Phase, restored = 0) => Math.max(0, Math.round((Number(phase.amount) - stageReceived(phase) + restored) * 100) / 100)
 export const ordinal = (number: number) => `${number}${number % 100 >= 11 && number % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[number % 10] || 'th')}`
 

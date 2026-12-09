@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Button, Input } from './ui'
 import { AmountInput } from './AmountInput'
 import { PaymentStageCard, stageReceived } from './PaymentStageCard'
-import { addPaymentPhase } from '../lib/paymentPlan'
+import { addPaymentPhase, updatePaymentPhaseAmount } from '../lib/paymentPlan'
 import { formatCurrency, formatDate } from '../lib/format'
 import { useToast } from '../context/ToastContext'
 import type { Invoice } from '../lib/types'
@@ -24,7 +24,13 @@ export function PaymentPlanEditor({ invoice, phases, onChange, onRecord, disable
   const allocated = phases.reduce((sum, phase) => sum + cents(phase.amount), 0)
   const currency = invoice.currency || 'LKR'
   const money = (value: number) => formatCurrency(value / 100, currency)
-  const update = (index: number, patch: Partial<Phase>) => onChange(phases.map((phase, i) => i === index ? { ...phase, ...patch } : phase))
+  const update = (index: number, patch: Partial<Phase>) => {
+    onChange(phases.map((phase, i) => i === index ? { ...phase, ...patch } : phase))
+  }
+  const rebalance = (index: number, requestedAmount: number) => {
+    try { onChange(updatePaymentPhaseAmount(phases, index, requestedAmount)) }
+    catch (error) { toast(error instanceof Error ? error.message : 'Payment stage could not be balanced.', 'error') }
+  }
   const startAdding = () => {
     let suffix = 1
     let nextName = 'Additional payment'
@@ -66,7 +72,7 @@ export function PaymentPlanEditor({ invoice, phases, onChange, onRecord, disable
         return <PaymentStageCard key={phase.id || `new-${index}`} phase={phase} index={index} currency={currency} initiallyOpen={!phase.id}>
           <div className="form-grid">
             <Input className="form-grid__full" label="Stage name" value={phase.name} maxLength={200} onChange={event => update(index, { name: event.target.value })} />
-            <AmountInput label={`Stage amount (${currency})`} readOnly={complete} min={received / 100 || 0.01} value={phase.amount || ''} onValueChange={value => update(index, { amount: Number(value) })} hint={complete ? 'Fully received. Edit its receipt to correct a payment.' : received > 0 ? `${money(received)} already received.` : undefined} />
+            <AmountInput label={`Stage amount (${currency})`} readOnly={complete} min={received / 100 || 0.01} value={phase.amount || ''} onValueChange={value => update(index, { amount: Number(value) })} onBlur={event => rebalance(index, Number(event.currentTarget.value.replaceAll(',', '') || 0))} hint={complete ? 'Fully received. Edit its receipt to correct a payment.' : received > 0 ? `${money(received)} already received.` : undefined} />
             <div className="payment-stage__balance"><small>Remaining to receive</small><strong>{money(Math.max(0, cents(phase.amount) - received))}</strong><small>{phase.paid_at ? `Last paid ${formatDate(phase.paid_at)}` : 'No payment date recorded'}</small></div>
           </div>
           <div className="payment-stage__actions"><Button type="button" variant="secondary" disabled={complete || dirty || !phase.id} onClick={() => onRecord(index)}>{complete ? 'Paid in full' : 'Record payment'}</Button><Button type="button" variant="ghost" icon={Trash2} aria-label={`Remove ${phase.name}`} disabled={received > 0 || invoice.payment_records?.some(receipt => receipt.milestone_id === phase.id)} onClick={() => onChange(phases.filter((_, i) => i !== index))}>Remove</Button></div>

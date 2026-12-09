@@ -7,6 +7,7 @@ import type { Invoice, PaymentRecord } from '../lib/types'
 import { PaymentPlanEditor } from './PaymentPlanEditor'
 import { AmountInput } from './AmountInput'
 import { ordinal, stageBalance, stageReceived } from './PaymentStageCard'
+import { balancePaymentPlan } from '../lib/paymentPlan'
 import './payments.css'
 
 export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initialSection = 'record' }: {
@@ -52,10 +53,12 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
   const savePlan = async () => {
     if (!currentInvoice || busy) return
     if (!phases.length || phases.some(phase => !phase.name.trim() || !Number.isFinite(Number(phase.amount)) || Number(phase.amount) <= 0 || Number(phase.amount) < stageReceived(phase))) return toast('Each phase needs a name and a positive amount covering any received funds.', 'error')
-    if (phases.reduce((sum, phase) => sum + Math.round(Number(phase.amount) * 100), 0) !== Math.round(Number(currentInvoice.amount) * 100)) return toast('Allocate the phases exactly to the project total before saving.', 'error')
+    let balancedPhases: typeof phases
+    try { balancedPhases = balancePaymentPlan(phases, Number(currentInvoice.amount)) }
+    catch (error) { return toast(error instanceof Error ? error.message : 'Allocate the phases exactly to the project total before saving.', 'error') }
     setBusy(true)
     try {
-      const saved = await api.invoices.update(currentInvoice.id, { payments: phases, expected_revision: currentInvoice.revision })
+      const saved = await api.invoices.update(currentInvoice.id, { payments: balancedPhases, expected_revision: currentInvoice.revision })
       setCurrentInvoice(saved); setPhases(saved.payments || []); setPlanDirty(false)
       const next = saved.payments?.find(phase => String(phase.id) === phaseId && Number(phase.amount) > stageReceived(phase)) || saved.payments?.find(phase => Number(phase.amount) > stageReceived(phase))
       setPhaseId(next ? String(next.id) : '')
