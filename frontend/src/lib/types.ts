@@ -32,6 +32,7 @@ export interface Client {
   updated_at?: string
   last_activity?: string
   notes?: string
+  metadata?: Record<string, unknown> & { domain?: { domain?: string | null; price?: number | string | null; currency?: string | null; renewalDate?: string | null } }
 }
 
 export interface ClientProfile {

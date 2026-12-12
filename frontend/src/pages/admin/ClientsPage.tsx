@@ -9,6 +9,11 @@ import { whatsappUrl } from '../../lib/sharing'
 import type { Client, ClientProfile } from '../../lib/types'
 
 const blankClient: Partial<Client> = { name: '', email: '', company: '', phone: '', address: '', status: 'active', notes: '' }
+type DomainDetails = { domain: string; price: string; currency: string; renewalDate: string }
+const domainFrom = (client?: Partial<Client>): DomainDetails => {
+  const details = client?.metadata?.domain
+  return { domain: details?.domain || '', price: details?.price == null ? '' : String(details.price), currency: details?.currency || 'USD', renewalDate: details?.renewalDate || '' }
+}
 const clientValue = (client: Client) => Object.entries(client.totals_by_currency || { LKR: client.total_value || 0 }).map(([currency, total]) => formatCurrency(total, currency)).join(' / ') || formatCurrency(0)
 
 export function ClientsPage() {
@@ -22,6 +27,7 @@ export function ClientsPage() {
   const [status, setStatus] = useState('all')
   const [editing, setEditing] = useState<Client | 'new' | null>(null)
   const [form, setForm] = useState<Partial<Client>>(blankClient)
+  const [domain, setDomain] = useState<DomainDetails>(() => domainFrom())
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState<Client | null>(null)
   const [deletingBusy, setDeletingBusy] = useState(false)
@@ -85,16 +91,30 @@ export function ClientsPage() {
   const openEditor = (client?: Client) => {
     setEditing(client || 'new')
     setForm(client ? { ...client } : { ...blankClient })
+    setDomain(domainFrom(client))
   }
+
+  useEffect(() => {
+    const editId = searchParams.get('edit')
+    if (!editId || loading) return
+    const client = clients.find(item => String(item.id) === editId)
+    if (client) openEditor(client)
+    else toast('Client could not be found. Refresh the directory and try again.', 'error')
+    setSearchParams(current => { const next = new URLSearchParams(current); next.delete('edit'); return next }, { replace: true })
+  }, [clients, loading, searchParams, setSearchParams, toast])
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
     if (!form.name?.trim()) return toast('Client name is required.', 'error')
+    if (domain.price && (!Number.isFinite(Number(domain.price)) || Number(domain.price) < 0)) return toast('Enter a valid domain renewal price.', 'error')
     setSaving(true)
     try {
-      const saved = editing === 'new' ? await api.clients.create(form) : await api.clients.update((editing as Client).id, form, form.status === 'archived' && (editing as Client).status !== 'archived' ? deletionPin() : undefined)
+      const metadata = { ...(form.metadata || {}), domain: { domain: domain.domain.trim() || null, price: domain.price === '' ? null : Number(domain.price), currency: domain.currency, renewalDate: domain.renewalDate || null } }
+      const payload = { ...form, metadata }
+      const saved = editing === 'new' ? await api.clients.create(payload) : await api.clients.update((editing as Client).id, payload, form.status === 'archived' && (editing as Client).status !== 'archived' ? deletionPin() : undefined)
       setClients((current) => editing === 'new' ? [saved, ...current] : current.map((client) => client.id === saved.id ? { ...client, ...saved } : client))
+      setProfile(current => current?.client.id === saved.id ? { ...current, client: saved } : current)
       toast(editing === 'new' ? 'Client added to the workspace.' : 'Client details updated.', 'success')
       setEditing(null)
     } catch (requestError) { toast(requestError instanceof Error ? requestError.message : 'Client could not be saved.', 'error') }
@@ -144,6 +164,7 @@ export function ClientsPage() {
             <Link className="button button--secondary button--sm" to={`/admin/agreements?client=${encodeURIComponent(String(profile.client.id))}&create=1`}>Create agreement</Link>
           </div>
           {profile.client.notes && <section className="agreement-section"><h3>Internal notes</h3><p className="preserve-lines">{profile.client.notes}</p></section>}
+          {profile.client.metadata?.domain && <section className="agreement-section"><div className="document-toolbar"><h3>Domain renewal details</h3><Button variant="secondary" size="sm" onClick={() => { closeProfile(); openEditor(profile.client) }}>Edit details</Button></div><dl className="document-summary"><div><dt>Domain</dt><dd>{profile.client.metadata.domain.domain || 'Not identified'}</dd></div><div><dt>Annual price</dt><dd>{profile.client.metadata.domain.price == null ? 'Not set' : formatCurrency(Number(profile.client.metadata.domain.price), profile.client.metadata.domain.currency || 'USD')}</dd></div><div><dt>Renewal date</dt><dd>{formatDate(profile.client.metadata.domain.renewalDate)}</dd></div></dl></section>}
           <section className="agreement-section"><h3>Project totals</h3>{profileTotals.length ? <div className="client-profile-summary">{profileTotals.map(([currency, totals]) => <article key={currency}><strong>{currency}</strong><dl><div><dt>Total project amount</dt><dd>{formatCurrency(totals.total, currency)}</dd></div><div><dt>Paid</dt><dd>{formatCurrency(totals.paid, currency)}</dd></div><div><dt>Balance</dt><dd>{formatCurrency(totals.balance, currency)}</dd></div></dl></article>)}</div> : <p>No active invoices yet.</p>}<p className="field-hint">Totals exclude void invoices. Renewals are listed separately below.</p></section>
           <section className="agreement-section"><h3>Renewals ({profileRenewals.length})</h3><div className="client-document-list">{profileRenewals.map(invoice => <article className="client-document-card" key={invoice.id}><header><div><strong>{invoice.project_title || 'Domain & hosting renewal'}</strong><small>{invoice.reference || 'Project invoice'}</small></div></header><dl className="document-summary"><div><dt>Renewal amount</dt><dd>{formatCurrency(Number(invoice.renewal_amount), invoice.renewal_currency || invoice.currency)}</dd></div><div><dt>Renewal / service expiry date</dt><dd>{formatDate(invoice.renewal_due_date)}</dd></div></dl><div className="document-toolbar"><Link className="text-link" to={`/admin/invoices?section=renewals&renewal=${encodeURIComponent(String(invoice.id))}`}>Prepare renewal invoice</Link><Link className="text-link" to={`/admin/invoices?client=${encodeURIComponent(String(profile.client.id))}&invoice=${encodeURIComponent(String(invoice.id))}`}>Open invoice</Link></div>{!invoice.renewal_due_date && <p className="field-hint">Add the service expiry / renewal date before preparing a renewal invoice.</p>}</article>)}</div>{!profileRenewals.length && <p>No annual renewals are recorded for this client yet.</p>}</section>
           <section className="agreement-section"><div className="document-toolbar"><h3>Invoices ({profile.invoices.length})</h3><Link className="button button--secondary button--sm" to={`/admin/invoices?client=${encodeURIComponent(String(profile.client.id))}&create=1&work=1`}><Plus size={16} />Invoice new work</Link></div><p className="field-hint">Create a separate invoice for website changes, extra pages or other new work, then prepare the client message.</p><div className="client-document-list">{profile.invoices.map(invoice => <article className="client-document-card" key={invoice.id}><header><div><strong>{invoice.project_title || 'Project invoice'}</strong><small>{invoice.reference}</small></div><StatusPill status={invoice.status} /></header><dl className="document-summary"><div><dt>Total project amount</dt><dd>{formatCurrency(Number(invoice.amount), invoice.currency)}</dd></div><div><dt>Paid</dt><dd>{formatCurrency(Number(invoice.paid_amount || 0), invoice.currency)}</dd></div><div><dt>Balance</dt><dd>{formatCurrency(Math.max(0, Number(invoice.amount) - Number(invoice.paid_amount || 0)), invoice.currency)}</dd></div><div><dt>Due</dt><dd>{formatDate(invoice.due_date)}</dd></div>{Number(invoice.renewal_amount) > 0 && <><div><dt>Annual renewal</dt><dd>{formatCurrency(Number(invoice.renewal_amount), invoice.renewal_currency || invoice.currency)}</dd></div><div><dt>Renewal date</dt><dd>{formatDate(invoice.renewal_due_date)}</dd></div></>}</dl><div className="document-toolbar"><Link className="text-link" to={`/admin/invoices?client=${encodeURIComponent(String(profile.client.id))}&invoice=${encodeURIComponent(String(invoice.id))}`}>Open invoice</Link>{invoice.status !== 'void' && <Link className="text-link" to={`/admin/invoices?client=${encodeURIComponent(String(profile.client.id))}&invoice=${encodeURIComponent(String(invoice.id))}&action=share`}>Share & send message</Link>}</div></article>)}</div>{!profile.invoices.length && <p>No invoices yet. Create the first invoice for this client above.</p>}</section>
@@ -164,6 +185,11 @@ export function ClientsPage() {
           <Select label="Relationship status" value={form.status || 'active'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active</option><option value="lead">Lead</option><option value="archived">Archived</option></Select>
           <Textarea className="form-grid__full" label="Address" autoComplete="street-address" value={form.address || ''} onChange={event => setForm({ ...form, address: event.target.value })} rows={2} maxLength={1000} optional />
           <Textarea className="form-grid__full" label="Internal notes" value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })} rows={4} placeholder="Helpful context for the team…" optional />
+          <h3 className="form-grid__full">Domain renewal details</h3>
+          <Input label="Domain name" value={domain.domain} onChange={event => setDomain(current => ({ ...current, domain: event.target.value }))} placeholder="example.com" optional />
+          <Input label="Annual renewal price" type="number" min="0" step="0.01" value={domain.price} onChange={event => setDomain(current => ({ ...current, price: event.target.value }))} optional />
+          <Select label="Renewal currency" value={domain.currency} onChange={event => setDomain(current => ({ ...current, currency: event.target.value }))}><option value="USD">USD</option><option value="LKR">LKR</option><option value="GBP">GBP</option></Select>
+          <Input label="Renewal date" type="date" value={domain.renewalDate} onChange={event => setDomain(current => ({ ...current, renewalDate: event.target.value }))} optional />
         </form>
       </Modal>
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} onConfirm={remove} loading={deletingBusy} title={`Delete ${deleting?.name || 'client'}?`} description="Remove this client from the directory. Existing financial and agreement records keep their original client details." confirmLabel="Delete client" warning="Use the deletion PIN to confirm removal from the workspace." />

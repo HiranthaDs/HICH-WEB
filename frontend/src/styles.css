@@ -603,6 +603,16 @@ progress::-moz-progress-bar { background: var(--green); border-radius: 10px; }
 .invoice-row__main p { margin: 0; color: var(--muted); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .invoice-row__progress > div { display: flex; justify-content: space-between; margin-bottom: 7px; color: var(--muted); font-size: 8.5px; }
 .invoice-row__amount { text-align: right; }
+.invoice-live-preview { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(145deg, #fff, #f5f9f6); }
+.invoice-live-preview header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 14px; }
+.invoice-live-preview header h3 { margin: 4px 0; font-size: 20px; }
+.invoice-live-preview header strong { color: var(--green); font-size: 20px; white-space: nowrap; }
+.invoice-live-preview header small, .invoice-live-preview > p { color: var(--muted); }
+.invoice-live-preview > p { margin: 12px 0 0; font-size: 12px; }
+.invoice-live-preview__items { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.invoice-live-preview__items h4 { margin: 0 0 8px; font-size: 12px; }
+.invoice-live-preview__items > div { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; font-size: 12px; }
+.invoice-live-preview__items > div span { min-width: 0; overflow-wrap: anywhere; }
 .invoice-row__amount small { display: block; color: var(--muted-2); font-size: 8px; text-transform: uppercase; letter-spacing: .07em; }
 .invoice-row__amount strong { display: block; margin: 4px 0 6px; font-size: 13px; }
 .invoice-row__amount .status { margin-left: auto; }

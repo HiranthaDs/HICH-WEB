@@ -17,6 +17,14 @@
 .renewal-filter-hint { margin: 0 0 18px; color: var(--muted); font-size: 11px; line-height: 1.7; }
 .invoice-form--renewal-first { display: flex; flex-direction: column; }
 .invoice-form--renewal-first > .renewal-editor { order: -1; }
+.renewal-domain-list { margin-top: 24px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.renewal-domain-list > header h3 { margin: 0 0 4px; }
+.renewal-domain-list > header p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+.renewal-domain-list > div { display: grid; gap: 8px; }
+.renewal-domain-list article { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(110px, 1fr)) auto; align-items: center; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.renewal-domain-list article > div { display: grid; gap: 3px; min-width: 0; }
+.renewal-domain-list article span, .renewal-domain-list article small { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .renewal-domain-list article { grid-template-columns: 1fr 1fr; } .renewal-domain-list article > div:first-child, .renewal-domain-list article > .button { grid-column: 1 / -1; } }
 .renewal-cycle-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .renewal-cycle { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 17px; background: #fff; overflow: hidden; }
 .renewal-cycle > header { display: flex; align-items: flex-start; gap: 12px; padding: 21px 21px 0; }
