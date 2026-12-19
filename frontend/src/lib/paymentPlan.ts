@@ -9,6 +9,29 @@ export const phaseReceivedCents = (phase: Phase) => {
   return (phase.is_paid ?? phase.isPaid) ? cents(phase.amount) : 0
 }
 
+/** Allocate a difference to unpaid stages, preserving receipts and one cent per stage. */
+function distributeDifference(phases: Phase[], delta: number, excludeIndex = -1): Phase[] {
+  const sources = phases.map((phase, index) => ({
+    phase, index, capacity: cents(phase.amount) - Math.max(1, phaseReceivedCents(phase)),
+  })).filter(({ phase, index, capacity }) => index !== excludeIndex && !(phase.is_paid ?? phase.isPaid)
+      && (delta > 0 ? capacity > 0 : cents(phase.amount) > phaseReceivedCents(phase)))
+    .sort((a, b) => Number(/final|balance/i.test(b.phase.name)) - Number(/final|balance/i.test(a.phase.name)) || b.index - a.index)
+  if (!sources.length || (delta > 0 && sources.reduce((sum, item) => sum + item.capacity, 0) < delta)) return phases
+  const next = phases.map(phase => ({ ...phase }))
+  for (const { phase, index, capacity } of sources) {
+    const take = Math.min(delta, capacity)
+    next[index].amount = (cents(phase.amount) - take) / 100
+    delta -= take
+    if (!delta) break
+  }
+  return next
+}
+
+export function fitPaymentPlanToTotal(phases: Phase[], total: number): Phase[] {
+  const difference = phases.reduce((sum, phase) => sum + cents(phase.amount), 0) - cents(total)
+  return difference ? distributeDifference(phases, difference) : phases
+}
+
 /** Keep the invoice total allocated while an unpaid stage amount is edited. */
 export function updatePaymentPhaseAmount(phases: Phase[], index: number, requestedAmount: number, total = phases.reduce((sum, phase) => sum + cents(phase.amount), 0) / 100): Phase[] {
   if (!Number.isFinite(requestedAmount) || requestedAmount < 0) throw new Error('Enter a valid payment stage amount.')
@@ -23,31 +46,7 @@ export function updatePaymentPhaseAmount(phases: Phase[], index: number, request
   // Keep incomplete typing visible; validation prevents saving it.
   if (delta === 0 || nextAmount < received || nextAmount === 0) return next
 
-  const candidates = phases
-    .map((phase, candidateIndex) => ({ phase, candidateIndex, available: cents(phase.amount) - phaseReceivedCents(phase) }))
-    .filter(({ candidateIndex, available, phase }) => candidateIndex !== index && available > 0 && !(phase.is_paid ?? phase.isPaid))
-    .sort((left, right) => {
-      const leftFinal = /final|balance/i.test(left.phase.name) ? 1 : 0
-      const rightFinal = /final|balance/i.test(right.phase.name) ? 1 : 0
-      return rightFinal - leftFinal || right.candidateIndex - left.candidateIndex
-    })
-  const source = candidates[0]
-  if (!source) return next
-
-  if (delta > 0) {
-    const capacity = candidates.reduce((sum, candidate) => sum + Math.max(0, candidate.available - 1), 0)
-    if (capacity < delta) return next
-    let remaining = delta
-    for (const candidate of candidates) {
-      const adjustment = Math.min(remaining, Math.max(0, candidate.available - 1))
-      next[candidate.candidateIndex].amount = (cents(candidate.phase.amount) - adjustment) / 100
-      remaining -= adjustment
-      if (!remaining) break
-    }
-  } else {
-    next[source.candidateIndex].amount = (cents(source.phase.amount) - delta) / 100
-  }
-  return next
+  return distributeDifference(next, delta, index)
 }
 
 /** Saving never changes an amount the user has reviewed. */
@@ -63,20 +62,27 @@ export function addPaymentPhase(phases: Phase[], total: number, name: string, re
   const payments = phases.map(phase => ({ ...phase }))
   const remaining = cents(total) - payments.reduce((sum, phase) => sum + cents(phase.amount), 0)
   if (remaining < 0) throw new Error('Correct the over-allocated payment plan before adding another phase.')
-  const pending = payments.map((phase, index) => ({ phase, index, available: cents(phase.amount) - phaseReceivedCents(phase) }))
-    .filter(({ phase, available }) => !(phase.is_paid ?? phase.isPaid) && available >= 2)
-  const source = pending.filter(({ phase }) => /final|balance/i.test(phase.name)).at(-1) || pending.at(-1)
-  if (requestedAmount !== undefined && (!Number.isFinite(requestedAmount) || cents(requestedAmount) <= 0)) throw new Error('Enter a positive amount for the new payment stage.')
-  if (remaining > 0) {
-    const amount = requestedAmount === undefined ? remaining : cents(requestedAmount)
-    if (amount > remaining) throw new Error('The new stage exceeds the unallocated amount.')
-    payments.splice(source && /final|balance/i.test(source.phase.name) ? source.index : payments.length, 0, { name, amount: amount / 100, is_paid: false, status: 'Pending' })
-  } else {
-    if (!source) throw new Error('There is no unpaid balance to split. Increase the invoice total or edit the payment schedule first.')
-    const amount = requestedAmount === undefined ? Math.floor(source.available / 2) : cents(requestedAmount)
-    if (amount >= source.available) throw new Error('Leave at least 0.01 in the existing stage, or record its balance without adding a stage.')
-    payments[source.index].amount = (cents(source.phase.amount) - amount) / 100
-    payments.splice(/final|balance/i.test(source.phase.name) && !cents(source.phase.paid_amount) ? source.index : source.index + 1, 0, { name, amount: amount / 100, is_paid: false, status: 'Pending' })
+  const sources = payments.map((phase, index) => ({
+    phase, index, capacity: cents(phase.amount) - Math.max(1, phaseReceivedCents(phase)),
+  })).filter(({ phase, capacity }) => !(phase.is_paid ?? phase.isPaid) && capacity > 0)
+    .sort((a, b) => Number(/final|balance/i.test(b.phase.name)) - Number(/final|balance/i.test(a.phase.name)) || b.index - a.index)
+  const source = sources[0]
+  const capacity = remaining + sources.reduce((sum, item) => sum + item.capacity, 0)
+  if (!capacity) throw new Error('There is no unpaid balance to split.')
+  const amount = requestedAmount === undefined
+    ? remaining || Math.ceil(source.capacity / 2)
+    : cents(requestedAmount)
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Enter a positive amount for the new payment stage.')
+  if (amount > capacity) throw new Error('The new stage exceeds the funds available across unpaid stages.')
+  let needed = Math.max(0, amount - remaining)
+  for (const item of sources) {
+    if (!needed) break
+    const take = Math.min(needed, item.capacity)
+    item.phase.amount = (cents(item.phase.amount) - take) / 100
+    needed -= take
   }
+  const lastBalance = source && /final|balance/i.test(source.phase.name) && !phaseReceivedCents(source.phase)
+  const insertion = lastBalance ? source.index : payments.length
+  payments.splice(insertion, 0, { name, amount: amount / 100, is_paid: false, status: 'Pending' })
   return payments
 }

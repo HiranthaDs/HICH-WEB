@@ -24,7 +24,8 @@ export interface Client {
   company?: string
   phone?: string
   address?: string
-  status?: 'active' | 'lead' | 'archived' | string
+  status?: 'active' | 'lead' | 'inactive' | 'archived' | 'pending' | 'completed' | 'cancelled' | string
+  proposal_only?: boolean
   project_count?: number
   total_value?: number
   totals_by_currency?: Record<string, number>
@@ -117,6 +118,7 @@ export type InvoiceStatus = 'draft' | 'sent' | 'partial' | 'paid' | 'overdue' | 
 export type RenewalItem = { service: string; description: string; amount: number }
 
 export interface PaymentRecord {
+  updated_at?: string
   id: string
   receipt_number: string
   idempotency_key?: string

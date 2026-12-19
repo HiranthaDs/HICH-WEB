@@ -109,7 +109,7 @@ def dashboard(
         invoiced = sum((_money(item.get("project_value")) for item in invoices if item.get("currency") == "LKR"), Decimal())
         collected = sum((_money(item.get("amount")) for item in payments if item.get("currency") == "LKR"), Decimal())
         awaiting = sum(1 for item in agreements if item.get("status") in {"sent", "viewed"})
-        active_clients = sum(1 for item in clients if item.get("status") == "active")
+        active_clients = sum(1 for item in clients if item.get("status") in {"active", "pending"})
         current = datetime.now(COLOMBO)
 
         paid_by_invoice: dict[str, Decimal] = defaultdict(Decimal)

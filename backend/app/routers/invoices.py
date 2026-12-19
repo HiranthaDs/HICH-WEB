@@ -481,21 +481,24 @@ def update_payment(
     settings: Settings = Depends(get_settings),
     gateway: SupabaseGateway = Depends(get_supabase),
 ) -> dict[str, Any]:
-    if payload.amount is not None:
-        current = first(gateway.service.table("payments").select("amount").eq("id", str(payment_id)).eq("invoice_id", str(invoice_id)).limit(1).execute(), "Payment")
-        if payload.amount < Decimal(str(current["amount"])):
-            require_deletion_pin(request, settings, principal)
-    changes = json_ready(payload, exclude_unset=True)
+    current = first(gateway.service.table("payments").select("amount,updated_at").eq("id", str(payment_id)).eq("invoice_id", str(invoice_id)).limit(1).execute(), "Payment")
+    if payload.amount is not None and payload.amount < Decimal(str(current["amount"])):
+        require_deletion_pin(request, settings, principal)
+    changes = json_ready(payload, exclude={"expected_updated_at"}, exclude_unset=True)
     if payload.paid_at is not None:
         changes["date_confirmed"] = True
     for key in {"milestone_id", "method", "reference", "notes"} & payload.model_fields_set:
         if getattr(payload, key) is None:
             changes[key] = None
     try:
-        updated = first(
-            gateway.service.table("payments").update(changes).eq("id", str(payment_id)).eq("invoice_id", str(invoice_id)).execute(),
-            "Payment",
-        )
+        version = current["updated_at"]
+        if payload.expected_updated_at and payload.expected_updated_at != datetime.fromisoformat(version):
+            raise HTTPException(409, "This receipt changed. Reopen it and review the latest amount before saving.")
+        result = rows(gateway.service.table("payments").update(changes).eq("id", str(payment_id))
+                      .eq("invoice_id", str(invoice_id)).eq("updated_at", version).execute())
+        if not result:
+            raise HTTPException(409, "This receipt changed. Reopen it and review the latest amount before saving.")
+        updated = result[0]
         audit(gateway.service, request, settings, "update", "payment", payment_id, principal)
         return {"payment": updated, "invoice": _get(invoice_id, gateway)}
     except HTTPException:

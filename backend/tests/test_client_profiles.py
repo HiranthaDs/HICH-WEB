@@ -43,6 +43,7 @@ class Query:
 
 def gateway(data):
     data.setdefault("proposals", [])
+    data.setdefault("agreements", [])
     data.setdefault("document_open_counts", [])
     return SimpleNamespace(service=SimpleNamespace(table=lambda table: Query(data[table])))
 
@@ -78,6 +79,18 @@ def test_unknown_client_profile_returns_not_found():
     with pytest.raises(HTTPException) as error:
         get_client_profile(uuid4(), None, gateway({"clients": []}))
     assert error.value.status_code == 404
+
+
+def test_client_list_marks_only_proposal_only_clients_without_hiding_project_clients():
+    proposal_id, project_id, domain_id, agreement_id = [str(uuid4()) for _ in range(4)]
+    data = {
+        "clients": [{"id": proposal_id, "name": "Prospect"}, {"id": project_id, "name": "Customer"}, {"id": domain_id, "name": "Domain customer", "metadata": {"domain": {"domain": "example.com"}}}, {"id": agreement_id, "name": "Agreement customer"}],
+        "invoices": [{"id": str(uuid4()), "client_id": project_id, "invoice_kind": "project", "project_value": "100", "currency": "USD", "status": "paid"}],
+        "proposals": [{"id": str(uuid4()), "client_id": proposal_id}, {"id": str(uuid4()), "client_id": project_id}, {"id": str(uuid4()), "client_id": domain_id}, {"id": str(uuid4()), "client_id": agreement_id}],
+        "agreements": [{"id": str(uuid4()), "client_id": agreement_id, "status": "signed"}],
+    }
+    items = list_clients(q=None, client_status=None, limit=100, offset=0, _=None, gateway=gateway(data))["clients"]["items"]
+    assert {item["id"]: item["proposal_only"] for item in items} == {proposal_id: True, project_id: False, domain_id: False, agreement_id: False}
 
 
 def test_deleted_clients_and_documents_do_not_reappear_in_profile():

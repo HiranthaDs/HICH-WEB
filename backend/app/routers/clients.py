@@ -48,6 +48,33 @@ def list_clients(
                 invoice_rows.extend(batch)
                 if len(batch) < 500:
                     break
+        proposal_client_ids: set[str] = set()
+        agreement_client_ids: set[str] = set()
+        if client_ids:
+            offset_proposals = 0
+            while True:
+                batch = rows(
+                    gateway.service.table("proposals")
+                    .select("client_id").in_("client_id", list(client_ids))
+                    .is_("deleted_at", "null").order("id")
+                    .range(offset_proposals, offset_proposals + 499).execute()
+                )
+                proposal_client_ids.update(str(item["client_id"]) for item in batch if item.get("client_id"))
+                if len(batch) < 500:
+                    break
+                offset_proposals += len(batch)
+            offset_agreements = 0
+            while True:
+                batch = rows(
+                    gateway.service.table("agreements")
+                    .select("client_id").in_("client_id", list(client_ids))
+                    .is_("deleted_at", "null").neq("status", "void").order("id")
+                    .range(offset_agreements, offset_agreements + 499).execute()
+                )
+                agreement_client_ids.update(str(item["client_id"]) for item in batch if item.get("client_id"))
+                if len(batch) < 500:
+                    break
+                offset_agreements += len(batch)
         counts: dict[str, int] = defaultdict(int)
         totals: dict[str, Decimal] = defaultdict(Decimal)
         totals_by_currency: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
@@ -75,6 +102,12 @@ def list_clients(
         items = [
             item | {
                 "project_count": counts[str(item.get("id"))],
+                "proposal_only": (
+                    counts[str(item.get("id"))] == 0
+                    and str(item.get("id")) in proposal_client_ids
+                    and str(item.get("id")) not in agreement_client_ids
+                    and not (item.get("metadata") or {}).get("domain")
+                ),
                 "total_value": float(totals[str(item.get("id"))]),
                 "totals_by_currency": {currency: float(value) for currency, value in totals_by_currency[str(item.get("id"))].items()},
                 "last_activity": latest.get(str(item.get("id"))) or item.get("updated_at"),

@@ -21,3 +21,16 @@ const spread = plan.updatePaymentPhaseAmount([{ name: 'Second', amount: 100 }, {
 assert.equal(spread[0].amount, 250);
 assert.equal(Math.round(spread.reduce((sum, p) => sum + p.amount, 0) * 100), 30000);
 console.log('PASS: live typing, partial receipts, added stages, cent precision and invalid-save protection');
+
+const pooled = plan.addPaymentPhase([
+  { name: 'Advance', amount: 300, paid_amount: 200 },
+  { name: 'Final balance', amount: 200 },
+], 525, 'Next instalment', 275);
+assert.deepEqual(pooled.map(p => p.amount), [249.99, 275, 0.01]);
+assert.equal(pooled[0].paid_amount, 200);
+assert.deepEqual(plan.balancePaymentPlan(pooled, 525), pooled);
+assert.throws(() => plan.addPaymentPhase(pooled, 525, 'Extra', 325), /exceeds/);
+
+const resized = plan.fitPaymentPlanToTotal(phases, 1025.50);
+assert.deepEqual(resized.map(p => p.amount), [200, 450.25, 150, 225.25]);
+assert.deepEqual(plan.fitPaymentPlanToTotal(resized, 1000), phases);

@@ -104,4 +104,9 @@
 .payment-balance-summary dl { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 14px 0; }
 .payment-balance-summary dd { margin: 5px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
 .payment-balance-summary p, .payment-balance-summary small { line-height: 1.6; }
-.payment-stage__balance, .payment-add-stage__preview { background: #fff1f2; border-radius: 10px; padding: 12px; color: #822c38; }
+.payment-result, .payment-stage__balance, .payment-add-stage__preview { background: #fff1f2; border-radius: 10px; padding: 12px; color: #822c38; }
+
+.payment-schedule { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.payment-schedule caption { text-align: left; font-weight: 650; padding: 6px 0; }
+.payment-schedule th, .payment-schedule td { padding: 6px 2px; text-align: right; border-bottom: 1px solid #f0cbd0; overflow-wrap: anywhere; }
+.payment-schedule th:first-child { text-align: left; }

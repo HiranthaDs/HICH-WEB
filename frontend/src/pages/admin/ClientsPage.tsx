@@ -23,7 +23,7 @@ export function ClientsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [query, setQuery] = useState(searchParams.get('search') || '')
-  useEffect(() => { setQuery(searchParams.get('search') || ''); setStatus('all') }, [searchParams])
+  useEffect(() => { setQuery(searchParams.get('search') || '') }, [searchParams])
   const [status, setStatus] = useState('all')
   const [editing, setEditing] = useState<Client | 'new' | null>(null)
   const [form, setForm] = useState<Partial<Client>>(blankClient)
@@ -85,7 +85,7 @@ export function ClientsPage() {
 
   const filtered = useMemo(() => clients.filter((client) => {
     const haystack = [client.name, client.company, client.email, client.phone].join(' ').toLowerCase()
-    return (!query || haystack.includes(query.toLowerCase())) && (status === 'all' || client.status === status)
+    return !client.proposal_only && (!query || haystack.includes(query.toLowerCase())) && (status === 'all' || client.status === status)
   }), [clients, query, status])
 
   const openEditor = (client?: Client) => {
@@ -136,7 +136,7 @@ export function ClientsPage() {
   return (
     <div className="admin-page">
       <PageHeader eyebrow="Relationships" title="Clients" description="Open a client profile to see their contact details, invoices, agreements and renewals." action={<><Link className="button button--secondary button--md" to="/admin/clients/calendar"><CalendarDays size={18} />Renewal calendar</Link><Button icon={Plus} onClick={() => openEditor()}>Add client</Button></>} />
-      <section className="toolbar panel panel--flat"><SearchInput value={query} onChange={setQuery} placeholder="Search name, company or contact…" label="Search clients" /><div className="toolbar__right"><Select aria-label="Filter client status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="lead">Lead</option><option value="archived">Archived</option></Select><Button variant="ghost" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button></div></section>
+      <section className="toolbar panel panel--flat"><SearchInput value={query} onChange={setQuery} placeholder="Search name, company or contact…" label="Search clients" /><div className="toolbar__right"><Select aria-label="Filter client status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option><option value="completed">Completed</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="active">Active</option><option value="lead">Lead</option><option value="inactive">Inactive</option><option value="archived">Archived</option></Select><Button variant="ghost" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button></div></section>
       {error && clients.length > 0 && <div className="data-notice" role="status"><span>Refresh failed: {error}. The last successfully loaded clients remain visible.</span><Button variant="ghost" size="sm" onClick={load}>Retry</Button></div>}
       {loading && !clients.length ? <LoadingState label="Loading clients…" /> : error && !clients.length ? <ErrorState title="Clients could not be loaded" message={error} onRetry={load} /> : filtered.length === 0 ? <EmptyState icon={Users} title={query || status !== 'all' ? 'No matching clients' : 'Your client directory is ready'} description={query || status !== 'all' ? 'Try a different search or status filter.' : 'Create a client while making an invoice, or add one here.'} action={!query && status === 'all' ? <Button icon={Plus} onClick={() => openEditor()}>Add first client</Button> : undefined} /> : <>
         <div className="data-table-wrap panel">
@@ -182,7 +182,7 @@ export function ClientsPage() {
           <Input label="Company" autoComplete="organization" value={form.company || ''} onChange={(event) => setForm({ ...form, company: event.target.value })} placeholder="Company or organisation" optional />
           <Input label="Email address" autoComplete="email" type="email" value={form.email || ''} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="client@example.com" optional />
           <Input label="Phone number" autoComplete="tel" type="tel" value={form.phone || ''} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="+94 …" hint="Include the country code for WhatsApp reminders." optional />
-          <Select label="Relationship status" value={form.status || 'active'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active</option><option value="lead">Lead</option><option value="archived">Archived</option></Select>
+          <Select label="Client status" value={form.status || 'active'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="completed">Completed</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="active">Active</option><option value="lead">Lead</option><option value="inactive">Inactive</option><option value="archived">Archived</option></Select>
           <Textarea className="form-grid__full" label="Address" autoComplete="street-address" value={form.address || ''} onChange={event => setForm({ ...form, address: event.target.value })} rows={2} maxLength={1000} optional />
           <Textarea className="form-grid__full" label="Internal notes" value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })} rows={4} placeholder="Helpful context for the team…" optional />
           <h3 className="form-grid__full">Domain renewal details</h3>

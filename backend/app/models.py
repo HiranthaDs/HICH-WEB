@@ -43,6 +43,9 @@ class ClientStatus(StrEnum):
     ACTIVE = "active"
     INACTIVE = "inactive"
     ARCHIVED = "archived"
+    PENDING = "pending"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
 
 
 class ClientBase(APIModel):
@@ -545,6 +548,7 @@ class PaymentCreate(APIModel):
 
 
 class PaymentUpdate(APIModel):
+    expected_updated_at: datetime | None = None
     milestone_id: UUID | None = None
     amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")

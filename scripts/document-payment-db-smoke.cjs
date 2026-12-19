@@ -63,6 +63,21 @@ const { randomUUID } = require('node:crypto');
     await db.query('update payments set milestone_id=$1 where id=$2', [phases[1].id, first.id]);
     assert.equal((await one('select status from invoice_milestones where id=$1', [phases[0].id])).status, 'invoiced');
     assert.equal((await one('select status from invoice_milestones where id=$1', [phases[1].id])).status, 'paid');
+    const termInvoice = (await one("insert into invoices(invoice_number,client_id,project_value,status) values ('INV-TERMS',$1,1000,'sent') returning id", [client])).id;
+    const terms = [{ name: 'Deposit', amount: 100 }, { name: 'Second', amount: 375.25 }, { name: 'Third', amount: 524.75 }];
+    await one('select * from save_invoice_document($1, $2, $3)', [termInvoice, '{}', JSON.stringify(terms)]);
+    const savedTerms = (await db.query('select id from invoice_milestones where invoice_id=$1 order by position', [termInvoice])).rows;
+    const receipts = [];
+    for (const [i, amount] of [100, 350, 524.75].entries()) {
+      const input = { ...fields, idempotency_key: randomUUID(), milestone_id: savedTerms[i].id, amount };
+      receipts.push(await one('select * from record_invoice_payment($1,$2::jsonb,null)', [termInvoice, JSON.stringify(input)]));
+    }
+    const checkBalance = () => one('select i.status, i.project_value-sum(p.amount) as balance, count(*)::int as receipts from invoices i join payments p on p.invoice_id=i.id where i.id=$1 group by i.id', [termInvoice]);
+    assert.deepEqual(await checkBalance(), { status: 'partial', balance: '25.25', receipts: 3 });
+    await db.query('update payments set amount=375.25 where id=$1', [receipts[1].id]);
+    assert.deepEqual(await checkBalance(), { status: 'paid', balance: '0.00', receipts: 3 });
+    await db.query('update payments set amount=300 where id=$1', [receipts[1].id]);
+    assert.deepEqual(await checkBalance(), { status: 'partial', balance: '75.25', receipts: 3 });
     const renewal = (await one(`insert into invoices(invoice_number,client_id,project_value,status,invoice_kind,renewal_source_invoice_id,renewal_period_date,renewal_items)
       values ('REN-MIGRATION',$1,120,'sent','renewal',$2,'2026-10-11','[{"service":"hosting","description":"Annual hosting","amount":120}]') returning id`, [client, project])).id;
     const renewalFields = { idempotency_key: randomUUID(), amount: '120', currency: 'LKR', paid_at: new Date().toISOString() };

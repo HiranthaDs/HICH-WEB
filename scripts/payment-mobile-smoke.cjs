@@ -5,7 +5,7 @@ const path = require('node:path');
 const puppeteer = require('puppeteer');
 const fixtures = require('./ui-fixtures.cjs');
 const base = process.env.UI_BASE_URL || 'http://127.0.0.1:5174';
-const output = path.resolve(__dirname, '../docs/ui-review/payment-mobile');
+const output = process.env.PAYMENT_SMOKE_OUTPUT || path.resolve(__dirname, '../docs/ui-review/payment-mobile');
 
 (async () => {
   const browser = await puppeteer.launch({ headless: true });

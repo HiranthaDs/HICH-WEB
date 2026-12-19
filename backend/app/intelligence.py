@@ -125,7 +125,7 @@ def analyze_business(
         momentum = round(float((paid_90 - paid_previous_90) / paid_previous_90 * 100), 1)
 
     published = sum(1 for project in projects if project.get("published"))
-    active_clients = [client for client in clients if client.get("status") == "active"]
+    active_clients = [client for client in clients if client.get("status") in {"active", "pending"}]
     unreachable_clients = [client for client in active_clients if not client.get("email") and not client.get("phone")]
     overdue_balance = sum((balance for _, balance, _ in overdue), Decimal())
 

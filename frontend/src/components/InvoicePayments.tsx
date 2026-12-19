@@ -23,6 +23,7 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
   const [amount, setAmount] = useState(0)
   const [method, setMethod] = useState('Bank transfer')
   const [reference, setReference] = useState('')
+  const [notes, setNotes] = useState('')
   const [paidDate, setPaidDate] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -41,9 +42,10 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
     setReceiptId('')
     const next = invoice.payments?.find(phase => Number(phase.amount) > stageReceived(phase))
     setPhaseId(next ? String(next.id || '') : '')
-    setAmount(next ? stageBalance(next) : Math.max(0, Math.round((Number(invoice.amount) - Number(invoice.paid_amount || 0)) * 100) / 100))
+    const outstanding = Math.max(0, Math.round((Number(invoice.amount) - Number(invoice.paid_amount || 0)) * 100) / 100)
+    setAmount(next ? Math.min(stageBalance(next), outstanding) : outstanding)
     setMethod(invoice.payment_method || 'Bank transfer')
-    setReference('')
+    setNotes(''); setReference('')
     setPaidDate(today)
     // Keep this stable across a failed response/retry so a committed receipt
     // cannot be inserted twice.
@@ -58,11 +60,13 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
     catch (error) { return toast(error instanceof Error ? error.message : 'Allocate the phases exactly to the project total before saving.', 'error') }
     setBusy(true)
     try {
-      const saved = await api.invoices.update(currentInvoice.id, { payments: balancedPhases, expected_revision: currentInvoice.revision })
+      const removedStage = currentInvoice.payments?.some(old => !balancedPhases.some(phase => phase.id === old.id))
+      const saved = await api.invoices.update(currentInvoice.id, { payments: balancedPhases, expected_revision: currentInvoice.revision }, removedStage ? deletionPin() : undefined)
       setCurrentInvoice(saved); setPhases(saved.payments || []); setPlanDirty(false)
       const next = saved.payments?.find(phase => String(phase.id) === phaseId && Number(phase.amount) > stageReceived(phase)) || saved.payments?.find(phase => Number(phase.amount) > stageReceived(phase))
       setPhaseId(next ? String(next.id) : '')
-      setAmount(next ? stageBalance(next) : 0)
+      const outstanding = Math.max(0, Math.round((Number(saved.amount) - Number(saved.paid_amount || 0)) * 100) / 100)
+      setAmount(next ? Math.min(stageBalance(next), outstanding) : outstanding)
       onPlanSaved?.(saved)
       toast('Payment plan saved. You can now record a receipt.', 'success')
     } catch (error) { toast(error instanceof Error ? error.message : 'Payment plan could not be saved.', 'error') }
@@ -75,10 +79,7 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
     if (planDirty) return toast('Save the payment plan before recording this payment.', 'error')
     if (!Number.isFinite(amount) || amount <= 0) return toast('Enter a positive payment amount.', 'error')
     if (phases.length && !phaseId) return toast('Choose the payment milestone that received these funds.', 'error')
-    const originalReceipt = currentInvoice?.payment_records?.find(receipt => receipt.id === receiptId)
-    const phase = phases.find(item => String(item.id) === phaseId)
-    const available = phase ? stageBalance(phase, originalReceipt?.milestone_id === phaseId ? Number(originalReceipt.amount) : 0) : Number(currentInvoice?.amount || 0) - Number(currentInvoice?.paid_amount || 0) + Number(originalReceipt?.amount || 0)
-    if (Math.round(amount * 100) > Math.round(available * 100)) return toast('Payment exceeds the remaining balance for this milestone.', 'error')
+    if (Math.round(amount * 100) > Math.round(available * 100)) return toast('Payment exceeds the remaining balance.', 'error')
     setBusy(true)
     try {
       const data = {
@@ -87,12 +88,20 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
         currency: invoice.currency || 'LKR',
         method,
         reference,
-        paid_at: new Date(`${paidDate}T12:00:00+05:30`).toISOString(),
+        notes,
       }
       const original = currentInvoice?.payment_records?.find(receipt => receipt.id === receiptId)
+      const originalDate = original && original.date_confirmed !== false
+        ? new Date(original.paid_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })
+        : ''
+      const paidAt = paidDate ? new Date(`${paidDate}T12:00:00+05:30`).toISOString() : undefined
       const result = receiptId
-        ? await api.invoices.updatePayment(invoice.id, receiptId, data, original && amount < Number(original.amount) ? deletionPin() : undefined)
-        : await api.invoices.recordPayment(invoice.id, { ...data, idempotency_key: idempotencyKey })
+        ? await api.invoices.updatePayment(invoice.id, receiptId, {
+          ...data,
+          expected_updated_at: original?.updated_at,
+          paid_at: paidDate === originalDate ? undefined : paidAt,
+        }, original && amount < Number(original.amount) ? deletionPin() : undefined)
+        : await api.invoices.recordPayment(invoice.id, { ...data, paid_at: paidAt!, idempotency_key: idempotencyKey })
       onClose()
       onSaved(result.invoice, result.payment)
       toast(receiptId ? 'Payment corrected and balance updated.' : `Payment ${result.payment.receipt_number} recorded and balance updated.`, 'success')
@@ -123,25 +132,26 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
   const originalReceipt = currentInvoice?.payment_records?.find(receipt => receipt.id === receiptId)
   const selectedPhase = phases.find(phase => String(phase.id) === phaseId)
   const remaining = Math.max(0, Math.round((Number(currentInvoice?.amount || 0) - Number(currentInvoice?.paid_amount || 0)) * 100) / 100)
+  const invoiceAvailable = (Math.round(remaining * 100) + Math.round(Number(originalReceipt?.amount || 0) * 100)) / 100
   const available = selectedPhase
-    ? stageBalance(selectedPhase, originalReceipt?.milestone_id === phaseId ? Number(originalReceipt.amount) : 0)
-    : remaining + Number(originalReceipt?.amount || 0)
-  const canRecord = !planDirty && amount > 0 && (!phases.length || Boolean(phaseId))
+    ? Math.min(invoiceAvailable, stageBalance(selectedPhase, originalReceipt?.milestone_id === phaseId ? Number(originalReceipt.amount) : 0))
+    : invoiceAvailable
+  const canRecord = !planDirty && amount > 0 && amount <= available && (!phases.length || Boolean(phaseId))
   const choosePhase = (id: string) => {
     setPhaseId(id)
     const phase = phases.find(item => String(item.id) === id)
-    if (phase) setAmount(Math.max(0, stageBalance(phase, originalReceipt?.milestone_id === id ? Number(originalReceipt.amount) : 0)))
+    if (phase) setAmount(Math.min(invoiceAvailable, stageBalance(phase, originalReceipt?.milestone_id === id ? Number(originalReceipt.amount) : 0)))
   }
   const showSection = (next: typeof section) => {
     setSection(next)
     document.querySelector('.modal:has(.payment-workspace) .modal__body')?.scrollTo({ top: 0 })
   }
   const newReceipt = () => {
-    setReceiptId(''); setReference(''); setPaidDate(today)
+    setReceiptId(''); setNotes(''); setReference(''); setPaidDate(today)
     setMethod(currentInvoice?.payment_method || 'Bank transfer'); setIdempotencyKey(crypto.randomUUID())
     const next = phases.find(phase => Number(phase.amount) > stageReceived(phase))
     setPhaseId(next ? String(next.id) : '')
-    setAmount(next ? stageBalance(next) : remaining)
+    setAmount(next ? Math.min(stageBalance(next), remaining) : remaining)
   }
 
   return <Modal
@@ -178,11 +188,13 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
               </Select>}
               <div className="payment-selection form-grid__full"><span>{receiptId ? 'Correcting receipt' : selectedPhase ? `${ordinal(phases.indexOf(selectedPhase) + 1)} payment` : 'Invoice payment'}</span><strong>{receiptId ? originalReceipt?.receipt_number : selectedPhase?.name || 'General payment'}</strong><small>Available to record: {formatCurrency(Math.max(0, available), currency)}</small></div>
               <AmountInput label={`Payment amount (${currency})`} min="0.01" max={available} required value={amount || ''} onValueChange={value => setAmount(Number(value))} hint="Enter the amount actually received, including partial payments." />
-              <Input label="Received date" type="date" max={today} required value={paidDate} onChange={event => setPaidDate(event.target.value)} />
+              <Input label="Received date" type="date" max={today} required={!receiptId || originalReceipt?.date_confirmed !== false} value={paidDate} onChange={event => setPaidDate(event.target.value)} />
               <Input label="Payment method" value={method} onChange={event => setMethod(event.target.value)} maxLength={120} />
               <Input label="Transfer / receipt reference" value={reference} onChange={event => setReference(event.target.value)} maxLength={240} optional />
+              <Input className="form-grid__full" label="Receipt notes" value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} optional />
             </div>
-            <div className="payment-result" aria-live="polite"><span>{receiptId ? 'Invoice balance after correction' : 'Invoice balance after payment'}</span><strong>{formatCurrency(Math.max(0, remaining + Number(originalReceipt?.amount || 0) - amount), currency)}</strong></div>
+            <div className="payment-result" aria-live="polite"><span>{receiptId ? 'Invoice balance after correction' : 'Invoice balance after payment'}</span><strong>{formatCurrency((Math.round(invoiceAvailable * 100) - Math.round(amount * 100)) / 100, currency)}</strong></div>
+            {amount > available && <p role="alert" className="field__error">Enter at most {formatCurrency(available, currency)} for this payment.</p>}
             <p className="field-hint">{receiptId ? 'This updates the receipt and recalculates the invoice balance.' : 'Saving creates a receipt. You can review the client message next.'}</p>
           </fieldset>
         </form>}
@@ -197,7 +209,7 @@ export function InvoicePayments({ invoice, onClose, onSaved, onPlanSaved, initia
           <div className="payment-stage__actions">
             <Button variant="secondary" disabled={busy || planDirty} onClick={() => {
               setReceiptId(receipt.id); setPhaseId(receipt.milestone_id || ''); setAmount(Number(receipt.amount))
-              setMethod(receipt.method || ''); setReference(receipt.reference || '')
+              setNotes(receipt.notes || ''); setMethod(receipt.method || ''); setReference(receipt.reference || '')
               setPaidDate(receipt.date_confirmed === false ? '' : new Date(receipt.paid_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }))
               showSection('record')
             }}>Edit receipt</Button>
