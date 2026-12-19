@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
@@ -17,6 +17,59 @@ from ..supabase_client import SupabaseGateway, get_supabase
 
 
 router = APIRouter(prefix="/clients", tags=["clients"])
+
+
+def domain_warning(client, today):
+    domain = (client.get("metadata") or {}).get("domain") or {}
+    if not isinstance(domain, dict):
+        return None
+    name = str(domain.get("domain") or "").strip()
+    try:
+        expiry = date.fromisoformat(domain.get("renewalDate") or "")
+    except (ValueError, TypeError):
+        return None
+    days = (expiry - today).days
+    if not name or days >= 30:
+        return None
+    return {"client_id": client["id"], "name": client["name"], "email": client.get("email"),
+            "domain": name, "expiry": expiry.isoformat(), "days": days}
+
+
+def reminder_rows(query):
+    offset = 0
+    while True:
+        page = rows(query.range(offset, offset + 499).execute())
+        yield from page
+        if len(page) < 500:
+            return
+        offset += len(page)
+
+
+@router.get("/domain-reminders")
+def domain_reminders(_: Principal = Depends(current_admin), gateway: SupabaseGateway = Depends(get_supabase)):
+    db = gateway.service
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    clients = db.table("clients").select("id,name,email,metadata").is_("deleted_at", "null").order("id")
+    warnings = [warning for client in reminder_rows(clients) if (warning := domain_warning(client, today))]
+    if not warnings:
+        return []
+    history = db.table("audit_logs").select("entity_id,metadata").eq("entity_type", "domain_renewal").eq("action", "reminder_sent").order("id")
+    sent = {(r["entity_id"], r["metadata"].get("domain"), r["metadata"].get("expiry")) for r in reminder_rows(history)}
+    return [w for w in warnings if (w["client_id"], w["domain"].casefold(), w["expiry"]) not in sent]
+
+
+@router.post("/{client_id}/domain-reminder-sent")
+def confirm_domain_reminder(client_id: UUID, domain: str, expiry: date, principal: Principal = Depends(current_admin),
+                            gateway: SupabaseGateway = Depends(get_supabase)):
+    db = gateway.service
+    client = first(db.table("clients").select("id,name,email,metadata").eq("id", str(client_id)).is_("deleted_at", "null").limit(1).execute(), "Client")
+    current = domain_warning(client, datetime.now(timezone(timedelta(hours=5, minutes=30))).date())
+    if not current or current["domain"] != domain or current["expiry"] != expiry.isoformat():
+        raise HTTPException(409, "The domain renewal changed. Refresh the notifications.")
+    db.table("audit_logs").insert({"actor_user_id": str(principal.id), "action": "reminder_sent",
+        "entity_type": "domain_renewal", "entity_id": str(client_id),
+        "metadata": {"domain": domain.casefold(), "expiry": expiry.isoformat()}}).execute()
+    return {"saved": True}
 
 
 @router.get("")

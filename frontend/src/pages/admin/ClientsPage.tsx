@@ -8,6 +8,8 @@ import { formatCurrency, formatDate, formatLinkOpens } from '../../lib/format'
 import { whatsappUrl } from '../../lib/sharing'
 import type { Client, ClientProfile } from '../../lib/types'
 
+const statusOptions = <><option value="completed">Completed</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="active">Active</option><option value="lead">Lead</option><option value="inactive">Inactive</option><option value="archived">Archived</option></>
+
 const blankClient: Partial<Client> = { name: '', email: '', company: '', phone: '', address: '', status: 'active', notes: '' }
 type DomainDetails = { domain: string; price: string; currency: string; renewalDate: string }
 const domainFrom = (client?: Partial<Client>): DomainDetails => {
@@ -19,6 +21,8 @@ const clientValue = (client: Client) => Object.entries(client.totals_by_currency
 export function ClientsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { toast } = useToast()
+  const [statusClient, setStatusClient] = useState<Client | null>(null)
+  const [nextStatus, setNextStatus] = useState('active')
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -88,6 +92,24 @@ export function ClientsPage() {
     return !client.proposal_only && (!query || haystack.includes(query.toLowerCase())) && (status === 'all' || client.status === status)
   }), [clients, query, status])
 
+  const statusButton = (client: Client) => <Button size="sm" variant="secondary" aria-label={`Change status for ${client.name}`} onClick={() => {
+    setNextStatus(client.status || 'active')
+    setStatusClient(client)
+  }}>Change status</Button>
+
+  const saveStatus = async () => {
+    if (!statusClient || saving || nextStatus === statusClient.status) return
+    setSaving(true)
+    try {
+      const saved = await api.clients.update(statusClient.id, { status: nextStatus }, nextStatus === 'archived' ? deletionPin() : undefined)
+      setClients(current => current.map(client => client.id === saved.id ? { ...client, status: saved.status } : client))
+      setStatusClient(null)
+      toast('Client status updated.', 'success')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not save client status.', 'error')
+    } finally { setSaving(false) }
+  }
+
   const openEditor = (client?: Client) => {
     setEditing(client || 'new')
     setForm(client ? { ...client } : { ...blankClient })
@@ -136,13 +158,13 @@ export function ClientsPage() {
   return (
     <div className="admin-page">
       <PageHeader eyebrow="Relationships" title="Clients" description="Open a client profile to see their contact details, invoices, agreements and renewals." action={<><Link className="button button--secondary button--md" to="/admin/clients/calendar"><CalendarDays size={18} />Renewal calendar</Link><Button icon={Plus} onClick={() => openEditor()}>Add client</Button></>} />
-      <section className="toolbar panel panel--flat"><SearchInput value={query} onChange={setQuery} placeholder="Search name, company or contact…" label="Search clients" /><div className="toolbar__right"><Select aria-label="Filter client status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option><option value="completed">Completed</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="active">Active</option><option value="lead">Lead</option><option value="inactive">Inactive</option><option value="archived">Archived</option></Select><Button variant="ghost" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button></div></section>
+      <section className="toolbar panel panel--flat"><SearchInput value={query} onChange={setQuery} placeholder="Search name, company or contact…" label="Search clients" /><div className="toolbar__right"><Select aria-label="Filter client status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option>{statusOptions}</Select><Button variant="ghost" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button></div></section>
       {error && clients.length > 0 && <div className="data-notice" role="status"><span>Refresh failed: {error}. The last successfully loaded clients remain visible.</span><Button variant="ghost" size="sm" onClick={load}>Retry</Button></div>}
       {loading && !clients.length ? <LoadingState label="Loading clients…" /> : error && !clients.length ? <ErrorState title="Clients could not be loaded" message={error} onRetry={load} /> : filtered.length === 0 ? <EmptyState icon={Users} title={query || status !== 'all' ? 'No matching clients' : 'Your client directory is ready'} description={query || status !== 'all' ? 'Try a different search or status filter.' : 'Create a client while making an invoice, or add one here.'} action={!query && status === 'all' ? <Button icon={Plus} onClick={() => openEditor()}>Add first client</Button> : undefined} /> : <>
         <div className="data-table-wrap panel">
-          <table className="data-table"><thead><tr><th>Client</th><th>Contact</th><th>Status</th><th>Projects</th><th>Lifetime value</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{filtered.map((client) => <tr key={client.id}><td><div className="person-cell"><div><button type="button" className="client-profile-trigger" onClick={() => openProfile(client)}>{client.name}</button><span><Building2 size={12} /> {client.company || 'Independent'}</span></div></div></td><td><div className="contact-cell">{client.email && <a href={`mailto:${client.email}`}><Mail size={13} />{client.email}</a>}{client.phone && <a href={`tel:${client.phone}`}><Phone size={13} />{client.phone}</a>}{!client.email && !client.phone && <span>—</span>}</div></td><td><StatusPill status={client.status} /></td><td>{client.project_count ?? 0}</td><td>{clientValue(client)}</td><td>{formatDate(client.created_at)}</td><td><div className="row-actions"><button className="icon-button" type="button" onClick={() => openEditor(client)} aria-label={`Edit ${client.name}`}><MoreHorizontal size={18} /></button><button className="icon-button icon-button--danger" type="button" onClick={() => setDeleting(client)} aria-label={`Delete ${client.name}`}><Archive size={17} /></button></div></td></tr>)}</tbody></table>
+          <table className="data-table"><thead><tr><th>Client</th><th>Contact</th><th>Status</th><th>Projects</th><th>Lifetime value</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{filtered.map((client) => <tr key={client.id}><td><div className="person-cell"><div><button type="button" className="client-profile-trigger" onClick={() => openProfile(client)}>{client.name}</button><span><Building2 size={12} /> {client.company || 'Independent'}</span></div></div></td><td><div className="contact-cell">{client.email && <a href={`mailto:${client.email}`}><Mail size={13} />{client.email}</a>}{client.phone && <a href={`tel:${client.phone}`}><Phone size={13} />{client.phone}</a>}{!client.email && !client.phone && <span>—</span>}</div></td><td><StatusPill status={client.status} /></td><td>{client.project_count ?? 0}</td><td>{clientValue(client)}</td><td>{formatDate(client.created_at)}</td><td><div className="row-actions">{statusButton(client)}<button className="icon-button" type="button" onClick={() => openEditor(client)} aria-label={`Edit ${client.name}`}><MoreHorizontal size={18} /></button><button className="icon-button icon-button--danger" type="button" onClick={() => setDeleting(client)} aria-label={`Delete ${client.name}`}><Archive size={17} /></button></div></td></tr>)}</tbody></table>
         </div>
-        <div className="mobile-card-list">{filtered.map((client) => <article className="mobile-data-card" key={client.id}><header><div className="person-cell"><div><button type="button" className="client-profile-trigger" onClick={() => openProfile(client)}>{client.name}</button><span>{client.company || 'Independent'}</span></div></div><StatusPill status={client.status} /></header><div className="mobile-data-card__details"><span><Mail size={14} /> {client.email || 'No email'}</span><span><Phone size={14} /> {client.phone || 'No phone'}</span><span><UserRound size={14} /> {client.project_count || 0} projects</span></div><footer><Button variant="secondary" size="sm" onClick={() => openProfile(client)}>View profile</Button><Button variant="ghost" size="sm" onClick={() => openEditor(client)}>Edit details</Button><button className="icon-button icon-button--danger" type="button" onClick={() => setDeleting(client)} aria-label={`Delete ${client.name}`}><Archive size={16} /></button></footer></article>)}</div>
+        <div className="mobile-card-list">{filtered.map((client) => <article className="mobile-data-card" key={client.id}><header><div className="person-cell"><div><button type="button" className="client-profile-trigger" onClick={() => openProfile(client)}>{client.name}</button><span>{client.company || 'Independent'}</span></div></div><StatusPill status={client.status} /></header><div className="mobile-data-card__details"><span><Mail size={14} /> {client.email || 'No email'}</span><span><Phone size={14} /> {client.phone || 'No phone'}</span><span><UserRound size={14} /> {client.project_count || 0} projects</span></div><footer>{statusButton(client)}<Button variant="secondary" size="sm" onClick={() => openProfile(client)}>View profile</Button><Button variant="ghost" size="sm" onClick={() => openEditor(client)}>Edit details</Button><button className="icon-button icon-button--danger" type="button" onClick={() => setDeleting(client)} aria-label={`Delete ${client.name}`}><Archive size={16} /></button></footer></article>)}</div>
       </>}
 
       <Modal open={Boolean(profileId)} onClose={closeProfile} size="xl" title={profile?.client.name || 'Client profile'} description={profile?.client.company || 'Contact details and complete project history'} footer={profile ? <><Button variant="ghost" onClick={closeProfile}>Close</Button><Button onClick={() => { closeProfile(); openEditor(profile.client) }}>Edit client details</Button></> : undefined}>
@@ -176,13 +198,19 @@ export function ClientsPage() {
 
 
 
+      <Modal open={Boolean(statusClient)} title={`Change status for ${statusClient?.name || 'client'}`} onClose={() => { if (!saving) setStatusClient(null) }} footer={<>
+        <Button variant="ghost" disabled={saving} onClick={() => setStatusClient(null)}>Cancel</Button>
+        <Button loading={saving} disabled={saving || nextStatus === statusClient?.status} onClick={saveStatus}>Save status</Button>
+      </>}>
+        <Select label="Client status" value={nextStatus} disabled={saving} onChange={event => setNextStatus(event.target.value)}>{statusOptions}</Select>
+      </Modal>
       <Modal open={Boolean(editing)} onClose={() => { if (!saving) setEditing(null) }} title={editing === 'new' ? 'Add a client' : 'Edit client'} description="Contact details are used for agreements, invoices and reminders." footer={<><Button variant="ghost" disabled={saving} onClick={() => setEditing(null)}>Cancel</Button><Button loading={saving} type="submit" form="client-form">{editing === 'new' ? 'Add client' : 'Save changes'}</Button></>}>
         <form id="client-form" className="form-grid" onSubmit={save}>
           <Input label="Client name" autoComplete="name" value={form.name || ''} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Full name" required />
           <Input label="Company" autoComplete="organization" value={form.company || ''} onChange={(event) => setForm({ ...form, company: event.target.value })} placeholder="Company or organisation" optional />
           <Input label="Email address" autoComplete="email" type="email" value={form.email || ''} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="client@example.com" optional />
           <Input label="Phone number" autoComplete="tel" type="tel" value={form.phone || ''} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="+94 …" hint="Include the country code for WhatsApp reminders." optional />
-          <Select label="Client status" value={form.status || 'active'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="completed">Completed</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="active">Active</option><option value="lead">Lead</option><option value="inactive">Inactive</option><option value="archived">Archived</option></Select>
+          <Select label="Client status" value={form.status || 'active'} onChange={(event) => setForm({ ...form, status: event.target.value })}>{statusOptions}</Select>
           <Textarea className="form-grid__full" label="Address" autoComplete="street-address" value={form.address || ''} onChange={event => setForm({ ...form, address: event.target.value })} rows={2} maxLength={1000} optional />
           <Textarea className="form-grid__full" label="Internal notes" value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })} rows={4} placeholder="Helpful context for the team…" optional />
           <h3 className="form-grid__full">Domain renewal details</h3>

@@ -282,6 +282,8 @@ export const api = {
     return unwrap<DashboardData>(payload, ['dashboard'])
   },
   clients: {
+    domainReminders: () => request<{ client_id: string; name: string; domain: string; email?: string; expiry: string; days: number }[]>('/clients/domain-reminders'),
+    confirmDomainReminder: (id: string, domain: string, expiry: string) => request(`/clients/${id}/domain-reminder-sent?${new URLSearchParams({ domain, expiry })}`, { method: 'POST' }),
     async list() { return listAll<Client>('/clients', ['clients']) },
     async profile(id: Client['id']) { return unwrap<ClientProfile>(await request(`/clients/${encodeURIComponent(String(id))}/profile`), ['profile']) },
     async create(data: Partial<Client>) { return unwrap<Client>(await request('/clients', { method: 'POST', body: data }), ['client']) },

@@ -1,6 +1,6 @@
 import {
   Activity,
-  Bell,
+
   BriefcaseBusiness,
   CalendarDays,
   ChevronRight,
@@ -25,6 +25,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatCurrency, formatDate, getClientName } from '../lib/format'
 import { api } from '../lib/api'
+import { DomainNotifications } from "./DomainNotifications"
 import { Avatar, LoadingState, Modal } from './ui'
 import { Brand } from './Brand'
 
@@ -187,7 +188,7 @@ export function AdminLayout() {
           <div className="admin-topbar__date"><span>Hich Web / Workspace</span><strong>{formatDate(new Date().toISOString(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Colombo' })}</strong></div>
           <div className="admin-topbar__tools">
             <button className="workspace-search-trigger" type="button" onClick={() => setSearchOpen(true)} aria-label="Search workspace, Control or Command K"><Search size={17} /><span>Search anything</span><kbd><Command size={11} /> K</kbd></button>
-            <Link className="icon-button notification-button" to="/admin/activity" aria-label="View recent activity"><Bell size={19} /></Link>
+            <DomainNotifications />
             <div className="topbar-user"><Avatar name={user?.name || user?.email} size="sm" /><span>{user?.name || user?.email?.split('@')[0]}</span></div>
           </div>
         </header>
